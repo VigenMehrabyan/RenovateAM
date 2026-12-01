@@ -100,15 +100,15 @@ export function AdminChatPage(): JSX.Element {
                           className="touch-target inline-flex items-center text-accent-600 underline"
                           title={t('admin.chat.openRow')}
                         >
-                          {item.contactName ?? t('common.notSet')}
+                          {item.name ?? t('common.notSet')}
                         </Link>
                       </td>
                       <td className="tnum px-3 py-2 whitespace-nowrap">
-                        {item.contactPhone ?? t('common.notSet')}
+                        {item.phone ?? t('common.notSet')}
                       </td>
                       <td className="px-3 py-2">
                         <span className="block max-w-[14rem] truncate">
-                          {item.contactEmail ?? t('common.notSet')}
+                          {item.email ?? t('common.notSet')}
                         </span>
                       </td>
                       <td className="px-3 py-2">

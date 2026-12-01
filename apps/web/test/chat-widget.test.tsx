@@ -269,8 +269,8 @@ describe('виджет чата: контакты по кнопке «позва
     expect(mock.server.calls.filter((call) => call.path.endsWith('/handoff'))).toHaveLength(1);
     // И менеджер видит лид с контактами и с флагом «просил человека» (§5.2).
     expect(mock.server.rows()[0]).toMatchObject({
-      contactName: 'Ани',
-      contactPhone: '+37499099457',
+      name: 'Ани',
+      phone: '+37499099457',
       handoffRequested: true,
     });
   });

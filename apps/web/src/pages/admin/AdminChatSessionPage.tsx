@@ -4,8 +4,21 @@ import { Link, useParams } from 'react-router-dom';
 import { Alert, Button, DataRow, Page, Section, Spinner } from '@/components/ui';
 import { isStaff, useAuth } from '@/features/auth/auth-context';
 import { adminChatApi } from '@/features/chat/api';
+import type { ChatAnswerSource } from '@/features/chat/types';
 import { formatDateTime } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';
+
+/**
+ * Пометка источника ответа бота (docs/CHAT.md §8.4). Заказчику важно видеть,
+ * что именно сказал ИИ, поэтому ответ модели выделен акцентом, забракованный
+ * ответ модели — цветом предупреждения, ответ из базы знаний — нейтрально.
+ * Пары цветов проверены на контраст в `test/contrast.test.ts`.
+ */
+const SOURCE_TONE: Record<ChatAnswerSource, string> = {
+  MODEL: 'border-accent-200 bg-accent-50 text-accent-700',
+  MODEL_FAILED: 'border-amber-100 bg-amber-50 text-amber-700',
+  KEYWORDS: 'border-ink-200 bg-ink-50 text-ink-600',
+};
 
 /**
  * Разговор целиком и кнопка «Обработан» (docs/CHAT.md §5.2, §7.4).
@@ -71,7 +84,7 @@ export function AdminChatSessionPage(): JSX.Element {
               {t('admin.chat.session.handoffRequested')}
             </Alert>
           ) : null}
-          {data.contactName === null && data.contactPhone === null ? (
+          {data.name === null && data.phone === null ? (
             <Alert tone="info" className="mt-4">
               {t('admin.chat.session.noContacts')}
             </Alert>
@@ -93,6 +106,13 @@ export function AdminChatSessionPage(): JSX.Element {
                     </span>
                     <span className="tnum">{formatDateTime(message.createdAt, i18n.language)}</span>
                     {message.entryId ? <span className="tnum">{message.entryId}</span> : null}
+                    {message.role === 'BOT' && message.answerSource ? (
+                      <span
+                        className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 font-medium ${SOURCE_TONE[message.answerSource]}`}
+                      >
+                        {t(`admin.chat.session.source.${message.answerSource}`)}
+                      </span>
+                    ) : null}
                   </p>
                   <p className="user-text mt-2 text-sm text-ink-800">{message.text}</p>
                 </li>
@@ -105,16 +125,13 @@ export function AdminChatSessionPage(): JSX.Element {
       <aside className="flex min-w-0 flex-col gap-6">
         <Section title={t('admin.chat.session.contactsTitle')}>
           <dl className="surface p-4">
-            <DataRow
-              label={t('admin.chat.columns.name')}
-              value={data.contactName ?? t('common.notSet')}
-            />
+            <DataRow label={t('admin.chat.columns.name')} value={data.name ?? t('common.notSet')} />
             <DataRow
               label={t('admin.chat.columns.phone')}
               value={
-                data.contactPhone ? (
-                  <a className="tnum underline" href={`tel:${data.contactPhone}`}>
-                    {data.contactPhone}
+                data.phone ? (
+                  <a className="tnum underline" href={`tel:${data.phone}`}>
+                    {data.phone}
                   </a>
                 ) : (
                   t('common.notSet')
@@ -124,9 +141,9 @@ export function AdminChatSessionPage(): JSX.Element {
             <DataRow
               label={t('admin.chat.columns.email')}
               value={
-                data.contactEmail ? (
-                  <a className="underline" href={`mailto:${data.contactEmail}`}>
-                    {data.contactEmail}
+                data.email ? (
+                  <a className="underline" href={`mailto:${data.email}`}>
+                    {data.email}
                   </a>
                 ) : (
                   t('common.notSet')
@@ -147,16 +164,6 @@ export function AdminChatSessionPage(): JSX.Element {
             <DataRow
               label={t('admin.chat.session.pageUrl')}
               value={data.pageUrl ?? t('common.notSet')}
-            />
-            <DataRow
-              label={t('admin.chat.session.handledAt')}
-              value={
-                data.handledAt ? (
-                  <span className="tnum">{formatDateTime(data.handledAt, i18n.language)}</span>
-                ) : (
-                  t('common.notSet')
-                )
-              }
             />
           </dl>
 

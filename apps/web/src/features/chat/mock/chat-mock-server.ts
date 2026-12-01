@@ -150,6 +150,8 @@ export function createChatMockServer(options: { passthrough?: typeof fetch } = {
       role,
       text,
       entryId,
+      // ИИ в моке нет: бот отвечает поиском, у посетителя источника нет (§8.4).
+      answerSource: role === 'BOT' ? 'KEYWORDS' : null,
       createdAt: at,
     });
     session.lastMessageAt = at;
@@ -175,9 +177,9 @@ export function createChatMockServer(options: { passthrough?: typeof fetch } = {
   const toRow = (session: MockSession): AdminChatSessionRow => ({
     id: session.id,
     locale: session.locale.toUpperCase() as ApiLocale,
-    contactName: session.contactName,
-    contactEmail: session.contactEmail,
-    contactPhone: session.contactPhone,
+    name: session.contactName,
+    email: session.contactEmail,
+    phone: session.contactPhone,
     firstQuestion:
       messages.find((item) => item.sessionId === session.id && item.role === 'VISITOR')?.text ??
       null,
@@ -190,9 +192,6 @@ export function createChatMockServer(options: { passthrough?: typeof fetch } = {
   const toView = (session: MockSession): AdminChatSessionView => ({
     ...toRow(session),
     pageUrl: session.pageUrl,
-    leadCapturedAt: session.leadCapturedAt,
-    handoffRequestedAt: session.handoffRequestedAt,
-    handledAt: session.handledAt,
     messages: messages
       .filter((item) => item.sessionId === session.id)
       .map(({ sessionId: _sessionId, ...rest }) => rest),

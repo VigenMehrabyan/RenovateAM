@@ -64,6 +64,8 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, number]> = [
   ['знаки «+/−» на карточке', tone('gold', '700'), SURFACE, 4.5],
   ['бейдж «требует ручного расчёта»', tone('amber', '700'), tone('amber', '50'), 4.5],
   ['успех', tone('success', '600'), tone('success', '50'), 4.5],
+  ['пометка «ответ ИИ» в админке чата', tone('accent', '700'), tone('accent', '50'), 4.5],
+  ['пометка «из базы знаний» в админке чата', tone('ink', '600'), tone('ink', '50'), 4.5],
   ['отказ', tone('danger', '600'), tone('danger', '50'), 4.5],
   ['ссылка-акцент на карточке', tone('accent', '500'), SURFACE, 4.5],
   ['текст на тёмной плоскости', tone('ink', '50'), DEEP, 4.5],

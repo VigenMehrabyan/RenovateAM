@@ -56,13 +56,20 @@ export interface ChatContactsPayload {
 
 export type ChatRole = 'VISITOR' | 'BOT';
 
-/** Строка списка лидов (§5.2: имя, телефон, почта, время, первый вопрос, флаги). */
+/**
+ * Строка списка лидов (§5.2: имя, телефон, почта, время, первый вопрос, флаги).
+ *
+ * Имена полей — ровно те, что отдаёт сервер (`ChatLeadRow` в
+ * `apps/api/src/modules/chat/public/index.ts`): `name`, `phone`, `email`.
+ * Прежде здесь стояли `contactName`/`contactPhone`/`contactEmail`, сервер их
+ * не присылал, и админка показывала у каждого лида «не указано».
+ */
 export interface AdminChatSessionRow {
   id: string;
   locale: ApiLocale;
-  contactName: string | null;
-  contactEmail: string | null;
-  contactPhone: string | null;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
   /** Первый вопрос посетителя — по нему менеджер понимает, о чём разговор. */
   firstQuestion: string | null;
   handoffRequested: boolean;
@@ -85,20 +92,26 @@ export interface AdminChatSessionsResponse {
   perPage: number;
 }
 
+/**
+ * Чем получен ответ бота (docs/CHAT.md §8.4): `KEYWORDS` — поиском по базе
+ * знаний, `MODEL` — языковой моделью по нашим фактам, `MODEL_FAILED` — модель
+ * отвечала, но ответ забракован и показан ответ из базы.
+ */
+export type ChatAnswerSource = 'KEYWORDS' | 'MODEL' | 'MODEL_FAILED';
+
 export interface AdminChatMessage {
   id: string;
   role: ChatRole;
   text: string;
   entryId: string | null;
+  /** `null` — реплика посетителя или ответ бота, записанный до появления ИИ. */
+  answerSource: ChatAnswerSource | null;
   createdAt: string;
 }
 
-/** Разговор целиком (§4 `ChatSession` + `ChatMessage`). */
+/** Разговор целиком: строка списка, страница начала разговора и сообщения. */
 export interface AdminChatSessionView extends AdminChatSessionRow {
   pageUrl: string | null;
-  leadCapturedAt: string | null;
-  handoffRequestedAt: string | null;
-  handledAt: string | null;
   messages: AdminChatMessage[];
 }
 

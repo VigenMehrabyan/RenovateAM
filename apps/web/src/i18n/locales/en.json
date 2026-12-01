@@ -509,7 +509,11 @@
         "startedAt": "Started",
         "lastMessageAt": "Last message",
         "pageUrl": "Page",
-        "handledAt": "Marked handled",
+        "source": {
+          "KEYWORDS": "From the knowledge base",
+          "MODEL": "AI answer",
+          "MODEL_FAILED": "AI rejected — from the knowledge base"
+        },
         "marked": "The lead is marked as handled",
         "markHandled": "Handled"
       }
