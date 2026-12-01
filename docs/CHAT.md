@@ -360,7 +360,7 @@ interface ChatReply {
 проверка ответа (`guard.ts`), оркестровка (`chat-llm.service.ts`).
 
 - `POST https://api.anthropic.com/v1/messages`;
-- заголовки `x-api-key`, `anthropic-version: 2026-10-21`, `content-type: application/json`;
+- заголовки `Authorization: Bearer`, `anthropic-version: 2026-10-21`, `content-type: application/json`;
 - тело `{ model, max_tokens, system, messages: [{ role, content }] }`. `temperature`
   **не передаётся**: на свежих моделях это `400`;
 - ответ — массив `content`, берётся первый блок с `type: "text"`;

@@ -42,6 +42,11 @@ export const LLM_MAX_TOKENS = 512;
  *
  * Ключ живёт только в поле объекта и уходит только в заголовок запроса:
  * ни в логе, ни в тексте исключений его нет.
+ *
+ * Представляемся заголовком `Authorization: Bearer`, а не `x-api-key`:
+ * в версии API `2026-10-21` это основной способ, а `x-api-key` объявлен
+ * устаревшим запасным. Ключи нового образца (`sk-ant-usr-…`) через него
+ * получают `400`, и именно на этом мы потеряли вечер в проде.
  */
 export class AnthropicProvider implements LlmProvider {
   constructor(
@@ -55,10 +60,15 @@ export class AnthropicProvider implements LlmProvider {
     try {
       const response = await this.post(request, controller.signal);
       if (!response.ok) {
-        // Тело ответа не читаем и не логируем: в нём эхо запроса, то есть
-        // системный промпт и реплики посетителя. Для решения «откатиться»
-        // достаточно статуса.
-        throw new LlmError(`http_${response.status}`, `Anthropic: HTTP ${response.status}`);
+        // Тело ошибки читаем — но только поля `error.type` и `error.message`.
+        // Эха запроса в них нет (оно бывает в успешном ответе), зато есть
+        // то единственное, что решает дело: почему именно отказано. Без
+        // этого голый `http_400` в логе отправляет искать причину наугад.
+        const detail = await describeError(response);
+        throw new LlmError(
+          `http_${response.status}`,
+          `Anthropic: HTTP ${response.status}${detail}`,
+        );
       }
 
       const payload = await this.parse(response);
@@ -77,7 +87,7 @@ export class AnthropicProvider implements LlmProvider {
       return await fetch(ANTHROPIC_MESSAGES_URL, {
         method: 'POST',
         headers: {
-          'x-api-key': this.apiKey,
+          authorization: `Bearer ${this.apiKey}`,
           'anthropic-version': ANTHROPIC_VERSION,
           'content-type': 'application/json',
         },
@@ -106,6 +116,38 @@ export class AnthropicProvider implements LlmProvider {
       throw new LlmError('malformed', 'Anthropic: тело ответа не разбирается как JSON');
     }
   }
+}
+
+/** Максимум текста чужой ошибки в логе: строка лога не должна быть простынёй. */
+const ERROR_DETAIL_LIMIT = 200;
+
+/**
+ * Короткое описание ошибки из тела ответа: `type` и `message`.
+ *
+ * Недоверчиво: тело может оказаться пустым, не-JSON или другой формы —
+ * тогда возвращается пустая строка, и в логе остаётся один статус.
+ */
+export async function describeError(response: Response): Promise<string> {
+  let payload: unknown;
+  try {
+    payload = (await response.json()) as unknown;
+  } catch {
+    return '';
+  }
+  if (typeof payload !== 'object' || payload === null) return '';
+  const error = (payload as { error?: unknown }).error;
+  if (typeof error !== 'object' || error === null) return '';
+
+  const type = (error as { type?: unknown }).type;
+  const message = (error as { message?: unknown }).message;
+  const parts = [
+    typeof type === 'string' ? type : null,
+    typeof message === 'string' ? message : null,
+  ]
+    .filter((part): part is string => part !== null && part.trim() !== '')
+    .join(': ');
+
+  return parts === '' ? '' : ` — ${parts.slice(0, ERROR_DETAIL_LIMIT)}`;
 }
 
 /**

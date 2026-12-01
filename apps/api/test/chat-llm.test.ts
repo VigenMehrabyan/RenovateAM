@@ -138,6 +138,17 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
       .filter((line) => line.startsWith('llm_fallback'));
   }
 
+  /**
+   * Причина отката из строки лога.
+   *
+   * Строка не сравнивается целиком: после причины в ней идёт ответ
+   * Anthropic («invalid_request_error: model: …»), который в тестах
+   * задаётся заглушкой и к делу не относится.
+   */
+  function fallbackReasons(warn: ReturnType<typeof vi.spyOn>): string[] {
+    return fallbackLog(warn).map((line) => line.split(' ').slice(0, 2).join(' '));
+  }
+
   function spyOnWarn() {
     return vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   }
@@ -255,7 +266,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     const reply = await sendMessage(sessionId, PRICE_QUESTION);
 
     expect(reply.text).toBe(PRICE_ENTRY?.answer.ru);
-    expect(fallbackLog(warn)).toContain('llm_fallback reason=http_500');
+    expect(fallbackReasons(warn)).toContain('llm_fallback reason=http_500');
 
     // Запрос посетителя сохранён вместе с ответом: сбой ИИ не теряет реплику.
     const messages = await storedMessages(sessionId);
@@ -272,7 +283,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     const reply = await sendMessage(sessionId, PRICE_QUESTION);
 
     expect(reply.text).toBe(PRICE_ENTRY?.answer.ru);
-    expect(fallbackLog(warn)).toContain('llm_fallback reason=timeout');
+    expect(fallbackReasons(warn)).toContain('llm_fallback reason=timeout');
   });
 
   it('неожиданное исключение провайдера тоже не доходит до посетителя', async () => {

@@ -49,8 +49,10 @@ describe('провайдер Anthropic', () => {
     const call = seen as unknown as { url: string; init: RequestInit };
     expect(call.url).toBe(ANTHROPIC_MESSAGES_URL);
     expect(call.init.method).toBe('POST');
+    // Authorization, а не x-api-key: в версии 2026-10-21 второй объявлен
+    // устаревшим, и ключи нового образца через него получают 400.
     expect(call.init.headers).toEqual({
-      'x-api-key': 'secret-key',
+      authorization: 'Bearer secret-key',
       'anthropic-version': ANTHROPIC_VERSION,
       'content-type': 'application/json',
     });
@@ -72,6 +74,37 @@ describe('провайдер Anthropic', () => {
     const error = await new AnthropicProvider('key', 'model').complete(request).catch((e) => e);
     expect(error).toBeInstanceOf(LlmError);
     expect((error as LlmError).reason).toBe('http_500');
+  });
+
+  it('в сообщение ошибки попадает ответ Anthropic: тип и текст', async () => {
+    stubFetch(() =>
+      Promise.resolve(
+        jsonResponse(400, {
+          error: { type: 'invalid_request_error', message: 'model: claude-xyz' },
+        }),
+      ),
+    );
+
+    const error = (await new AnthropicProvider('key', 'model')
+      .complete(request)
+      .catch((e: unknown) => e)) as LlmError;
+
+    expect(error.reason).toBe('http_400');
+    expect(error.message).toContain('invalid_request_error');
+    expect(error.message).toContain('model: claude-xyz');
+    // Ключа в тексте исключения нет: он уходит только в заголовок.
+    expect(error.message).not.toContain('key');
+  });
+
+  it('тело ошибки не разбирается — в логе остаётся один статус', async () => {
+    stubFetch(() => Promise.resolve(new Response('<html>502</html>', { status: 502 })));
+
+    const error = (await new AnthropicProvider('key', 'model')
+      .complete(request)
+      .catch((e: unknown) => e)) as LlmError;
+
+    expect(error.reason).toBe('http_502');
+    expect(error.message).toBe('Anthropic: HTTP 502');
   });
 
   it('обрыв по таймауту — причина timeout', async () => {

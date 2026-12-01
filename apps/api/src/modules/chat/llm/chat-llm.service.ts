@@ -71,9 +71,11 @@ export class ChatLlmService {
         }),
       );
     } catch (error) {
-      // Причина — из исключения провайдера; текст исключения в лог не идёт:
-      // в нём может оказаться эхо запроса.
-      return this.fallback(error instanceof LlmError ? error.reason : 'error');
+      // Причина и описание — из исключения провайдера. Описание пишем в лог:
+      // в нём ответ Anthropic («не та модель», «нет средств», «неверный
+      // заголовок»), и без него остаётся гадать по коду статуса.
+      if (error instanceof LlmError) return this.fallback(error.reason, error.message);
+      return this.fallback('error');
     }
 
     const reason = rejectReason(text, [...input.facts.map((fact) => fact.answer), input.question]);
@@ -97,8 +99,9 @@ export class ChatLlmService {
   }
 
   /** Отказ после обращения к модели: запрос был, деньги списаны. */
-  private fallback(reason: string): LlmOutcome {
-    this.logger.warn(`llm_fallback reason=${reason}`);
+  private fallback(reason: string, detail?: string): LlmOutcome {
+    const line = `llm_fallback reason=${reason}`;
+    this.logger.warn(detail === undefined || detail === '' ? line : `${line} ${detail}`);
     return { status: 'FALLBACK', reason, called: true };
   }
 }
