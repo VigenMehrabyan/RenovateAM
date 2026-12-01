@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { CHAT_ENTRIES } from '../knowledge/entries';
-import { MAX_FACTS, MAX_HISTORY, buildRequest, buildSystemPrompt, selectFacts } from './prompt';
+import {
+  MAX_FACTS,
+  MAX_HISTORY,
+  MIN_FACTS,
+  buildRequest,
+  buildSystemPrompt,
+  selectFacts,
+} from './prompt';
 
 /**
  * Промпт — такой же контракт, как HTTP-ответ: модель видит ровно то, что
@@ -25,8 +32,22 @@ describe('запрос к модели', () => {
       expect(selectFacts(question, CHAT_ENTRIES, 'EN')[0]!.answer).toBe(price?.answer.en);
     });
 
-    it('вопрос ни о чём не даёт фактов: придумывать модели будет нечего', () => {
-      expect(selectFacts('какая завтра погода', CHAT_ENTRIES, 'RU')).toEqual([]);
+    it('поиск не нашёл ничего — модель всё равно получает опорные темы', () => {
+      // «Гюмри» не совпадает ни с одним ключом темы «География», но ответ у
+      // нас есть: работаем по всей Армении. Раньше такой вопрос вообще не
+      // доходил до модели и получал служебное «не понял».
+      const facts = selectFacts('вы работаете в Гюмри', CHAT_ENTRIES, 'RU');
+
+      expect(facts.length).toBe(MIN_FACTS);
+      expect(facts.map((fact) => fact.id)).toContain('coverage_area');
+    });
+
+    it('опорные темы добираются после найденных, не вытесняя их', () => {
+      const facts = selectFacts(question, CHAT_ENTRIES, 'RU');
+
+      expect(facts[0]!.id).toBe('price_per_sqm');
+      expect(facts.length).toBeGreaterThanOrEqual(MIN_FACTS);
+      expect(new Set(facts.map((fact) => fact.id)).size).toBe(facts.length);
     });
   });
 

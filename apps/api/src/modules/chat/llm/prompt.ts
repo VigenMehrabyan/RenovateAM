@@ -44,19 +44,64 @@ export interface ChatFact {
 }
 
 /**
+ * Опорные темы — то, что компания обязана уметь сказать о себе всегда.
+ *
+ * Нужны для вопросов, которые поиск по ключевым словам не берёт, а человек
+ * задаёт постоянно: «вы работаете в Гюмри?» — ни одно слово не совпадает с
+ * темой «География», хотя ответ у нас есть. Без этого списка такой вопрос
+ * уходил в «не понял», и языковая модель, которую мы для того и позвали,
+ * до него даже не допускалась.
+ *
+ * Список короткий намеренно: это не вся база, а скелет разговора о деньгах,
+ * объёме, сроках и географии.
+ */
+export const CORE_FACT_IDS = [
+  'price_per_sqm',
+  'packages_overview',
+  'coverage_area',
+  'renovation_duration',
+  'payment_terms',
+  'how_it_works',
+];
+
+/**
+ * Сколько фактов добираем из опорных, если поиск нашёл мало.
+ *
+ * Четыре: при одном–двух найденных это даёт модели контекст, не размывая
+ * то, что действительно близко к вопросу.
+ */
+export const MIN_FACTS = 4;
+
+/**
  * Темы, самые близкие к вопросу.
  *
  * Берётся тот же счёт, что и у детерминированного ответа (`scoreEntries`), но
  * без порога `MIN_SCORE`: порог отвечает на вопрос «можно ли отдать эту тему
  * посетителю как ответ», а здесь вопрос другой — «что модели вообще стоит
- * знать о вопросе». Темы с нулевым счётом не попадают: пустое совпадение не
- * факт, а шум.
+ * знать о вопросе».
+ *
+ * Найденное идёт первым, опорные темы — следом и только до `MIN_FACTS`:
+ * порядок для модели значим, и близкое к вопросу должно стоять выше дежурного.
  */
 export function selectFacts(question: string, entries: ChatEntry[], locale: Locale): ChatFact[] {
   const key = localeKey(locale);
-  return scoreEntries(question, entries)
+  const toFact = (entry: ChatEntry): ChatFact => ({
+    id: entry.id,
+    topic: entry.topic,
+    answer: entry.answer[key],
+  });
+
+  const scored = scoreEntries(question, entries)
     .slice(0, MAX_FACTS)
-    .map(({ entry }) => ({ id: entry.id, topic: entry.topic, answer: entry.answer[key] }));
+    .map(({ entry }) => toFact(entry));
+  if (scored.length >= MIN_FACTS) return scored;
+
+  const taken = new Set(scored.map((fact) => fact.id));
+  const core = CORE_FACT_IDS.map((id) => entries.find((entry) => entry.id === id))
+    .filter((entry): entry is ChatEntry => entry !== undefined && !taken.has(entry.id))
+    .map(toFact);
+
+  return [...scored, ...core].slice(0, MIN_FACTS);
 }
 
 /** Факты в виде, пригодном для промпта: по блоку на тему, без разметки. */

@@ -286,16 +286,30 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     expect(fallbackLog(warn)).toContain('llm_fallback reason=error');
   });
 
-  it('вопрос ни о чём к модели не уходит: придумывать было бы не из чего', async () => {
+  it('вопрос мимо ключевых слов всё равно доходит до модели с опорными темами', async () => {
+    // Поиск по ключевым словам «Гюмри» не знает, но ответ у компании есть —
+    // работаем по всей Армении. Раньше такой вопрос получал служебное «не
+    // понял», хотя именно ради таких случаев модель и подключали.
+    const sessionId = await startSession();
+    provider.answers('Да, мы работаем по всей Армении, Гюмри не исключение.');
+    const reply = await sendMessage(sessionId, 'вы работаете в Гюмри');
+
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests[0]!.system).toContain('Где вы работаете');
+    expect(reply.text).toBe('Да, мы работаем по всей Армении, Гюмри не исключение.');
+    expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('MODEL');
+  });
+
+  it('модель молчит — посетитель всё равно получает ответ движка', async () => {
     const warn = spyOnWarn();
     const sessionId = await startSession();
+    provider.answers('');
     const reply = await sendMessage(sessionId, 'какая завтра погода');
 
     expect(reply.entryId).toBe('fallback');
     expect(reply.actions).toContain('HUMAN');
-    expect(provider.requests).toHaveLength(0);
-    expect(fallbackLog(warn)).toContain('llm_fallback reason=no_facts');
-    expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('KEYWORDS');
+    expect(fallbackLog(warn)).toContain('llm_fallback reason=empty');
+    expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('MODEL_FAILED');
   });
 
   // --- дневной лимит -------------------------------------------------------
