@@ -549,7 +549,7 @@
     "DISCUSSION_CLOSED": "The request is rejected — no new messages are accepted.",
     "QUOTE_REQUIRED": "A quote cannot be marked ready before it exists. Upload the quote PDF first, then change the status.",
     "CHAT_SESSION_NOT_FOUND": "The conversation was not found or has already closed. Start a new one — I am here.",
-    "CHAT_CONTACTS_REQUIRED": "To continue the conversation, please leave your contact details.",
+    "CHAT_CONTACTS_REQUIRED": "To call a specialist, please leave your contact details.",
     "CHAT_SESSION_EXHAUSTED": "This conversation has too many messages. Leave a request or call us — we will answer by voice."
   },
   "notFound": {
@@ -600,13 +600,13 @@
       "HUMAN": "Ask for a human"
     },
     "contacts": {
-      "title": "How can we reach you?",
-      "lead": "Leave your name, phone and email — a manager will answer more precisely and check the details.",
+      "title": "Calling a specialist",
+      "lead": "Leave your name, phone and email so we can reach you. A manager will read the conversation and reply themselves.",
       "name": "Name",
       "phone": "Phone",
       "email": "E-mail",
       "phoneHint": "Armenian number: 099 09 94 57 or +374 99 099 457",
-      "submit": "Continue the conversation",
+      "submit": "Call a specialist",
       "validation": {
         "nameRequired": "Tell us what to call you",
         "nameShort": "The name is too short — at least two letters",

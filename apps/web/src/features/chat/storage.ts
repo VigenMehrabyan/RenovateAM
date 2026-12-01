@@ -26,6 +26,12 @@ export interface StoredChatSession {
   messages: ChatMessageView[];
   needsContacts: boolean;
   contactsSaved: boolean;
+  /**
+   * Форму контактов открыла кнопка «позвать человека», и запрос ещё не ушёл.
+   * Без этого флага перезагрузка страницы с открытой формой теряла бы
+   * причину её появления: контакты сохранились бы, а человека никто не позвал.
+   */
+  handoffPending: boolean;
 }
 
 export function readStoredSession(): StoredChatSession | null {
@@ -42,6 +48,7 @@ export function readStoredSession(): StoredChatSession | null {
       messages: Array.isArray(candidate.messages) ? candidate.messages : [],
       needsContacts: candidate.needsContacts === true,
       contactsSaved: candidate.contactsSaved === true,
+      handoffPending: candidate.handoffPending === true,
     };
   } catch {
     return null;

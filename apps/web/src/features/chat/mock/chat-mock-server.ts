@@ -250,22 +250,17 @@ export function createChatMockServer(options: { passthrough?: typeof fetch } = {
         if (session.visitorMessages >= MAX_VISITOR_MESSAGES) {
           return errorResponse(429, 'CHAT_SESSION_EXHAUSTED');
         }
-        // Приветствие и первый вопрос бесплатны, дальше нужны контакты.
-        if (session.leadCapturedAt === null && session.visitorMessages >= 1) {
-          return errorResponse(403, 'CHAT_CONTACTS_REQUIRED');
-        }
 
         session.locale = detectLocale(text, session.locale);
         session.visitorMessages += 1;
         record(session, 'VISITOR', text, null);
 
-        const answered = answer(session, text);
-        // Форма контактов — в ответе на первое сообщение (§5.1). На сам вопрос
-        // бот отвечает сразу: первый вопрос бесплатный, ждать нечего.
-        if (session.leadCapturedAt === null) {
-          return jsonResponse(200, { reply: { ...answered, needsContacts: true } });
-        }
-        return jsonResponse(200, { reply: answered });
+        /*
+         * Разговор свободный: контактов `/messages` не требует и `403`
+         * не отдаёт, `needsContacts` остаётся `false`. Единственный предел —
+         * 60 сообщений на сессию, он выше.
+         */
+        return jsonResponse(200, { reply: answer(session, text) });
       }
 
       if (action === 'contacts') {
@@ -288,6 +283,15 @@ export function createChatMockServer(options: { passthrough?: typeof fetch } = {
         const thanks = reply(service('contacts_thanks', session.locale), 'contacts_thanks');
         record(session, 'BOT', thanks.text, thanks.entryId);
         return jsonResponse(200, { reply: thanks });
+      }
+
+      /*
+       * handoff — единственное место, где нужны контакты: без них менеджеру
+       * некуда отвечать. Отказ ровно тот, что ждёт виджет (§5.1), и он
+       * показывает форму, а не текст ошибки.
+       */
+      if (session.leadCapturedAt === null) {
+        return errorResponse(403, 'CHAT_CONTACTS_REQUIRED');
       }
 
       // handoff — идемпотентен: повторный вызов не плодит уведомления.
