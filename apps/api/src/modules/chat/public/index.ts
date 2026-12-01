@@ -1,4 +1,4 @@
-import type { ChatRole, Locale } from '@db/enums';
+import type { ChatAnswerSource, ChatRole, Locale } from '@db/enums';
 // Собственный словарь модуля; относительный путь «../knowledge/types»
 // запрещён линтером (кросс-модульные относительные импорты).
 import type { ChatActionKind } from '@modules/chat/knowledge/types';
@@ -20,7 +20,15 @@ export interface ChatReply {
   actions: ChatActionKind[];
   /** Готовые реплики-подсказки, максимум три. */
   suggestions: string[];
-  /** `true` → виджет показывает форму контактов. */
+  /**
+   * `true` → виджет показывает форму контактов.
+   *
+   * Поле контракта сохранено, но с тех пор как контакты перестали быть
+   * условием разговора (docs/CHAT.md §5.1), во всех `reply` оно `false`:
+   * единственное место, где контакты обязательны, — `POST /handoff`, и оно
+   * отвечает `403 CHAT_CONTACTS_REQUIRED`, то есть без `reply` вообще.
+   * Виджет показывает форму по этому коду.
+   */
   needsContacts: boolean;
 }
 
@@ -61,6 +69,16 @@ export interface ChatMessageView {
   role: ChatRole;
   text: string;
   entryId: string | null;
+  /**
+   * Чем получен текст ответа бота: `KEYWORDS` — поиском по базе знаний,
+   * `MODEL` — языковой моделью по нашим фактам, `MODEL_FAILED` — модель
+   * отвечала, но её ответ забракован, и показан детерминированный.
+   * `null` — реплика посетителя или ответ, записанный до появления ИИ.
+   *
+   * Менеджеру важно видеть, что именно сказал ИИ, поэтому пометка идёт
+   * в разговор, а не только в лог.
+   */
+  answerSource: ChatAnswerSource | null;
   createdAt: string;
 }
 

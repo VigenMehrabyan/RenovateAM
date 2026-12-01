@@ -140,6 +140,8 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
     });
 
     it('ответ на первое сообщение — ровно текст темы из базы знаний', async () => {
+      // При выключенном ИИ (нормальный режим: CHAT_LLM_ENABLED по умолчанию
+      // false) ответ детерминирован до символа.
       const sessionId = await startSession();
       const { reply } = await sendMessage(sessionId, 'сколько стоит ремонт за квадратный метр');
       const price = CHAT_ENTRIES.find((entry) => entry.id === 'price_per_sqm');
@@ -177,6 +179,18 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
       );
       expect(rows.map((row) => row.role)).toEqual(['BOT', 'VISITOR', 'BOT']);
       expect(rows[1]!.text).toBe('сколько стоит ремонт');
+    });
+
+    it('у ответа бота стоит пометка источника, у реплики посетителя — нет', async () => {
+      const sessionId = await startSession();
+      await sendMessage(sessionId, 'сколько стоит ремонт');
+
+      const { rows } = await context.db.query<{ role: string; answer_source: string | null }>(
+        `SELECT "role", "answer_source" FROM "chat_messages"
+          WHERE "session_id" = $1 ORDER BY "created_at"`,
+        [sessionId],
+      );
+      expect(rows.map((row) => row.answer_source)).toEqual(['KEYWORDS', null, 'KEYWORDS']);
     });
 
     it('язык сообщения запоминается в сессии', async () => {
@@ -534,7 +548,12 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
       const body = response.body as {
         id: string;
         pageUrl: string | null;
-        messages: Array<{ role: string; text: string; entryId: string | null }>;
+        messages: Array<{
+          role: string;
+          text: string;
+          entryId: string | null;
+          answerSource: string | null;
+        }>;
       };
 
       expect(body.id).toBe(sessionId);
@@ -550,6 +569,13 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
       expect(body.messages[0]!.entryId).toBe('greeting');
       expect(body.messages[1]!.entryId).toBeNull();
       expect(body.messages[3]!.entryId).toBe('contacts_thanks');
+      // Менеджер видит, чем получен каждый ответ бота (§8).
+      expect(body.messages.map((message) => message.answerSource)).toEqual([
+        'KEYWORDS',
+        null,
+        'KEYWORDS',
+        'KEYWORDS',
+      ]);
     });
 
     it('просроченная для посетителя сессия остаётся видимой менеджеру', async () => {

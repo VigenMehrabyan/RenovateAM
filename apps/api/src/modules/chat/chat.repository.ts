@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@common/prisma/prisma.service';
-import type { ChatRole, Locale } from '@db/enums';
+import type { ChatAnswerSource, ChatRole, Locale } from '@db/enums';
 import type { ChatMessage, ChatSession, Prisma } from '@db';
 
 /** Новое сообщение разговора в том виде, в котором его пишет сервис. */
@@ -8,7 +8,17 @@ export interface NewMessage {
   role: ChatRole;
   text: string;
   entryId: string | null;
+  /** Чем получен текст ответа бота. Для сообщений посетителя `null`. */
+  answerSource: ChatAnswerSource | null;
 }
+
+/**
+ * Значения, которые считаются обращением к модели.
+ *
+ * Неудачная попытка — такое же обращение, за которое заплачено, поэтому в
+ * дневной счёт она входит наравне с удачной.
+ */
+const MODEL_CALLS: ChatAnswerSource[] = ['MODEL', 'MODEL_FAILED'];
 
 /** Приватный репозиторий модуля chat. Владеет chat_sessions и chat_messages. */
 @Injectable()
@@ -53,6 +63,7 @@ export class ChatRepository {
               role: message.role,
               text: message.text,
               entryId: message.entryId,
+              answerSource: message.answerSource,
             },
           }),
         );
@@ -64,6 +75,29 @@ export class ChatRepository {
 
   async countVisitorMessages(sessionId: string): Promise<number> {
     return this.prisma.chatMessage.count({ where: { sessionId, role: 'VISITOR' } });
+  }
+
+  /**
+   * Сколько раз за сутки обращались к языковой модели (docs/CHAT.md §8).
+   *
+   * Счётчик живёт не в памяти процесса, а в самих сообщениях: перезапуск
+   * контейнера и второй экземпляр приложения видят один и тот же расход,
+   * а отдельной таблицы счётчиков для этого не нужно.
+   */
+  async countModelCalls(since: Date): Promise<number> {
+    return this.prisma.chatMessage.count({
+      where: { answerSource: { in: MODEL_CALLS }, createdAt: { gte: since } },
+    });
+  }
+
+  /** Последние реплики разговора в прямом порядке — контекст для модели. */
+  async listRecentMessages(sessionId: string, take: number): Promise<ChatMessage[]> {
+    const messages = await this.prisma.chatMessage.findMany({
+      where: { sessionId },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+    return messages.reverse();
   }
 
   /** Первый вопрос посетителя — он уходит менеджеру и в строку списка лидов. */

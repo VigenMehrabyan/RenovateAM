@@ -51,9 +51,24 @@ export function url(path: string): string {
   return `/${API_PREFIX}${path}`;
 }
 
+export interface TestContextOptions {
+  /**
+   * Подмена провайдеров в графе приложения.
+   *
+   * Нужна там, где настоящая зависимость уходит в интернет: тесты чат-бота
+   * ставят заглушку вместо провайдера языковой модели, чтобы в прогоне не
+   * было ни одного обращения к api.anthropic.com.
+   */
+  overrides?: Array<{ token: unknown; value: unknown }>;
+}
+
 /** Поднимает приложение целиком — тот же конвейер, что и в проде. */
-export async function createTestContext(): Promise<TestContext> {
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+export async function createTestContext(options: TestContextOptions = {}): Promise<TestContext> {
+  let builder = Test.createTestingModule({ imports: [AppModule] });
+  for (const override of options.overrides ?? []) {
+    builder = builder.overrideProvider(override.token).useValue(override.value);
+  }
+  const moduleRef = await builder.compile();
   const app = configureApp(moduleRef.createNestApplication());
   await app.init();
 

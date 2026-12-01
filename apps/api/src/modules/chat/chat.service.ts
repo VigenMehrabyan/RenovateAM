@@ -3,7 +3,7 @@ import { CONFIG, type AppConfig } from '@config';
 import { AppException } from '@common/errors/app.exception';
 import { ErrorCode } from '@common/errors/error-codes';
 import type { ChatMessage, ChatSession } from '@db';
-import type { Locale } from '@db/enums';
+import type { ChatAnswerSource, Locale } from '@db/enums';
 import {
   NOTIFICATIONS_PUBLIC_SERVICE,
   type NotificationsPublicService,
@@ -11,6 +11,9 @@ import {
 import { ChatRepository, type NewMessage } from './chat.repository';
 import { CHAT_ENTRIES, SERVICE_ENTRIES } from './knowledge/entries';
 import type { Localized } from './knowledge/types';
+import { ChatLlmService, startOfUtcDay } from './llm/chat-llm.service';
+import { MAX_HISTORY, selectFacts } from './llm/prompt';
+import type { LlmMessage } from './llm/provider';
 import { normalizeArmenianPhone } from './phone';
 import { detectLocale } from './search/detect-locale';
 import { searchKnowledge } from './search/engine';
@@ -67,6 +70,7 @@ export class ChatService implements ChatPublicService {
 
   constructor(
     private readonly repository: ChatRepository,
+    private readonly llm: ChatLlmService,
     @Inject(NOTIFICATIONS_PUBLIC_SERVICE)
     private readonly notifications: NotificationsPublicService,
     @Inject(CONFIG) private readonly config: AppConfig,
@@ -88,7 +92,11 @@ export class ChatService implements ChatPublicService {
     const reply = this.serviceReply('greeting', input.locale, {
       suggestions: this.topicSuggestions(input.locale),
     });
-    await this.repository.appendMessages(session.id, [botMessage(reply)], session.lastMessageAt);
+    await this.repository.appendMessages(
+      session.id,
+      [botMessage(reply, 'KEYWORDS')],
+      session.lastMessageAt,
+    );
 
     return { sessionId: session.id, locale: input.locale, reply };
   }
@@ -122,12 +130,15 @@ export class ChatService implements ChatPublicService {
     // Язык определяется для каждого сообщения заново и запоминается в сессии:
     // ответы, приветствие и письма менеджеру идут на нём (§2).
     const locale = detectLocale(text, session.locale, CHAT_ENTRIES);
-    const reply = this.answer(text, locale);
+    const { reply, source } = await this.botReply(sessionId, text, locale);
 
     const now = new Date();
     await this.repository.appendMessages(
       sessionId,
-      [{ role: 'VISITOR', text: truncate(text), entryId: null }, botMessage(reply)],
+      [
+        { role: 'VISITOR', text: truncate(text), entryId: null, answerSource: null },
+        botMessage(reply, source),
+      ],
       now,
     );
     if (locale !== session.locale) {
@@ -194,7 +205,7 @@ export class ChatService implements ChatPublicService {
     if (!alreadyRequested) {
       await this.repository.updateSession(sessionId, { handoffRequestedAt: new Date() });
     }
-    await this.repository.appendMessages(sessionId, [botMessage(reply)], new Date());
+    await this.repository.appendMessages(sessionId, [botMessage(reply, 'KEYWORDS')], new Date());
 
     if (!alreadyRequested) {
       const question = await this.repository.findFirstVisitorMessage(sessionId);
@@ -279,6 +290,49 @@ export class ChatService implements ChatPublicService {
     return session;
   }
 
+  /**
+   * Ответ бота на сообщение посетителя и пометка, чем он получен.
+   *
+   * Сначала считается детерминированный ответ — он же и каркас ответа API
+   * (тема, кнопки, подсказки), и запасной вариант. Затем, если ИИ включён,
+   * модель получает те же темы фактами и пробует сказать то же самое
+   * человеческим языком. Удачный ответ подменяет только `text`: кнопки под
+   * ответом и тема в истории остаются решением движка, а не модели.
+   *
+   * Любой отказ модели — молчаливый: посетитель получает прежний ответ и
+   * никогда не видит, что ИИ не сработал (§8).
+   */
+  private async botReply(
+    sessionId: string,
+    text: string,
+    locale: Locale,
+  ): Promise<{ reply: ChatReply; source: ChatAnswerSource }> {
+    const deterministic = this.answer(text, locale);
+    if (!this.llm.enabled) return { reply: deterministic, source: 'KEYWORDS' };
+
+    const facts = selectFacts(text, CHAT_ENTRIES, locale);
+    const [history, callsToday] = await Promise.all([
+      this.repository.listRecentMessages(sessionId, MAX_HISTORY),
+      this.repository.countModelCalls(startOfUtcDay(new Date())),
+    ]);
+
+    const outcome = await this.llm.answer({
+      question: text,
+      locale,
+      facts,
+      history: history.map(toLlmMessage),
+      callsToday,
+    });
+
+    if (outcome.status === 'ANSWER') {
+      return { reply: { ...deterministic, text: outcome.text }, source: 'MODEL' };
+    }
+    // MODEL_FAILED ставится только там, где запрос к модели действительно был:
+    // по этой пометке считается дневной лимит, и отказ «лимит исчерпан» не
+    // должен продлевать сам себя.
+    return { reply: deterministic, source: outcome.called ? 'MODEL_FAILED' : 'KEYWORDS' };
+  }
+
   /** Решение движка, обёрнутое в ответ API. */
   private answer(text: string, locale: Locale): ChatReply {
     const outcome = searchKnowledge(text, CHAT_ENTRIES);
@@ -326,6 +380,9 @@ export class ChatService implements ChatPublicService {
    * каждое сообщение посетителя получает ответ в том же запросе. Долг
    * остаётся возможен только как след сбоя — когда последним в разговоре
    * лежит сообщение посетителя без ответа бота; тогда на него и отвечаем.
+   *
+   * Отвечаем здесь всегда движком, без модели: это редкий путь восстановления
+   * после сбоя, и платить за него обращением к ИИ не стоит.
    */
   private async contactsReply(session: ChatSession): Promise<ChatReply> {
     const thanks = this.serviceReply('contacts_thanks', session.locale);
@@ -339,7 +396,7 @@ export class ChatService implements ChatPublicService {
 
     // Реплика бота пишется в разговор так же, как приветствие и ответы:
     // менеджер в админке должен видеть ровно то, что видел посетитель.
-    await this.repository.appendMessages(session.id, [botMessage(reply)], new Date());
+    await this.repository.appendMessages(session.id, [botMessage(reply, 'KEYWORDS')], new Date());
     return reply;
   }
 
@@ -428,8 +485,18 @@ export class ChatService implements ChatPublicService {
 }
 
 /** Ответ бота как строка для записи в разговор. */
-function botMessage(reply: ChatReply): NewMessage {
-  return { role: 'BOT', text: truncate(reply.text), entryId: reply.entryId };
+function botMessage(reply: ChatReply, source: ChatAnswerSource): NewMessage {
+  return {
+    role: 'BOT',
+    text: truncate(reply.text),
+    entryId: reply.entryId,
+    answerSource: source,
+  };
+}
+
+/** Реплика разговора для контекста модели: роли у нас и у неё называются по-разному. */
+function toLlmMessage(message: ChatMessage): LlmMessage {
+  return { role: message.role === 'VISITOR' ? 'user' : 'assistant', content: message.text };
 }
 
 /** `Locale` — это `RU`/`HY`/`EN`, а ключи переводов строчные. */
@@ -507,6 +574,7 @@ function toMessageView(message: ChatMessage): ChatMessageView {
     role: message.role,
     text: message.text,
     entryId: message.entryId,
+    answerSource: message.answerSource,
     createdAt: message.createdAt.toISOString(),
   };
 }

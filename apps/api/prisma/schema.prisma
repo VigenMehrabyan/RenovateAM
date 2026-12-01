@@ -101,6 +101,16 @@ enum ChatRole {
   BOT
 }
 
+/// Чем получен текст ответа бота (docs/CHAT.md §8). Для сообщений посетителя null.
+enum ChatAnswerSource {
+  /// Детерминированный поиск по базе знаний. Единственный источник, когда ИИ выключен.
+  KEYWORDS
+  /// Текст сгенерировала модель по нашим фактам и прошёл проверку на выдумку.
+  MODEL
+  /// К модели обращались, ответ забракован или не получен — показан детерминированный.
+  MODEL_FAILED
+}
+
 // ---------------------------------------------------------------------------
 // auth
 // ---------------------------------------------------------------------------
@@ -494,10 +504,14 @@ model ChatMessage {
   text      String   @db.VarChar(2000)
   /// id темы из базы знаний, по которой отвечал бот. Для сообщений посетителя null.
   entryId   String?  @map("entry_id") @db.VarChar(64)
+  /// Чем получен ответ бота. Заодно счётчик обращений к модели за сутки.
+  answerSource ChatAnswerSource? @map("answer_source")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   session ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, createdAt])
+  /// Дневной лимит обращений к модели: «сколько раз за сутки звали ИИ».
+  @@index([answerSource, createdAt])
   @@map("chat_messages")
 }

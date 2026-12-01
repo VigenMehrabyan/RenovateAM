@@ -68,4 +68,48 @@ describe('конфигурация: заглушки в бою', () => {
 
     expect(loadConfiguration().storage.driver).toBe('memory');
   });
+
+  /**
+   * Ответы чат-бота моделью (docs/CHAT.md §8). Выключено по умолчанию: включение
+   * стоит денег, и это должно быть сознательным действием в окружении.
+   */
+  describe('ответы чат-бота моделью', () => {
+    it('по умолчанию выключено, модель и лимит известны', () => {
+      const llm = loadConfiguration().chatLlm;
+
+      expect(llm.enabled).toBe(false);
+      expect(llm.apiKey).toBe('');
+      expect(llm.model).toBe('claude-haiku-5-5');
+      expect(llm.dailyLimit).toBe(300);
+    });
+
+    it('включает только строгое «true»: опечатка не должна звать платную модель', () => {
+      process.env.CHAT_LLM_ENABLED = 'true';
+      expect(loadConfiguration().chatLlm.enabled).toBe(true);
+
+      for (const value of ['1', 'yes', 'TRUE', 'да', '']) {
+        process.env.CHAT_LLM_ENABLED = value;
+        expect(loadConfiguration().chatLlm.enabled, value).toBe(false);
+      }
+    });
+
+    it('включённая модель без ключа процесс не роняет: чат отвечает и без ИИ', () => {
+      process.env.CHAT_LLM_ENABLED = 'true';
+      process.env.NODE_ENV = 'production';
+      process.env.STORAGE_DRIVER = 's3';
+      process.env.MAIL_DRIVER = 'resend';
+
+      expect(() => loadConfiguration()).not.toThrow();
+    });
+
+    it('негодный лимит — отказ на старте, а не «ноль обращений в сутки»', () => {
+      for (const value of ['abc', '0', '-5', '1.5']) {
+        process.env.CHAT_LLM_DAILY_LIMIT = value;
+        expect(() => loadConfiguration(), value).toThrow(/CHAT_LLM_DAILY_LIMIT/);
+      }
+
+      process.env.CHAT_LLM_DAILY_LIMIT = '50';
+      expect(loadConfiguration().chatLlm.dailyLimit).toBe(50);
+    });
+  });
 });

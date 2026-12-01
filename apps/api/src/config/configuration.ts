@@ -43,6 +43,21 @@ export interface AppConfig {
     botToken: string;
     chatId: string;
   };
+  /**
+   * Ответы чат-бота языковой моделью по нашей же базе знаний (docs/CHAT.md §8).
+   *
+   * `enabled: false` или пустой `apiKey` — нормальный режим: бот отвечает
+   * детерминированным поиском по ключевым словам, как и раньше. Так идут
+   * тесты и локальная разработка, и так же работает бой, если ключ отозвали.
+   */
+  chatLlm: {
+    enabled: boolean;
+    /** Ключ Anthropic. В логи не попадает ни целиком, ни частями. */
+    apiKey: string;
+    model: string;
+    /** Сколько обращений к модели разрешено за сутки. */
+    dailyLimit: number;
+  };
 }
 
 function required(name: string): string {
@@ -56,6 +71,28 @@ function required(name: string): string {
 function optional(name: string, fallback: string): string {
   const value = process.env[name];
   return value === undefined || value === '' ? fallback : value;
+}
+
+/**
+ * Переключатель из окружения. Строго «true» — включено, всё остальное —
+ * выключено: опечатка в переменной не должна включать обращения к платной
+ * модели, поэтому «1», «yes» и «TRUE» здесь намеренно не считаются за «да».
+ */
+function flag(name: string, fallback: boolean): boolean {
+  const value = process.env[name];
+  if (value === undefined || value === '') return fallback;
+  return value === 'true';
+}
+
+/** Целое больше нуля или отказ на старте: «0» и «abc» — это не лимит. */
+function positiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    throw new Error(`${name} должен быть целым числом больше нуля, получено "${raw}"`);
+  }
+  return value;
 }
 
 /** Проверенное приведение: «15m», «900s», «1h» и т. п. */
@@ -133,6 +170,14 @@ export function loadConfiguration(): AppConfig {
     telegram: {
       botToken: optional('TELEGRAM_BOT_TOKEN', ''),
       chatId: optional('TELEGRAM_CHAT_ID', ''),
+    },
+    chatLlm: {
+      // По умолчанию выключено: включение стоит денег и требует ключа,
+      // поэтому это сознательное действие в окружении, а не дефолт кода.
+      enabled: flag('CHAT_LLM_ENABLED', false),
+      apiKey: optional('ANTHROPIC_API_KEY', ''),
+      model: optional('CHAT_LLM_MODEL', 'claude-haiku-5-5'),
+      dailyLimit: positiveInt('CHAT_LLM_DAILY_LIMIT', 300),
     },
   };
 
