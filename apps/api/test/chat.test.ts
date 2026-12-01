@@ -9,7 +9,7 @@ import {
   type TestUser,
 } from './harness';
 import { UserRole } from '../src/generated/prisma/enums';
-import { CHAT_ENTRIES } from '../src/modules/chat/knowledge/entries';
+import { CHAT_ENTRIES, SERVICE_ENTRIES } from '../src/modules/chat/knowledge/entries';
 
 /** Ящик из MANAGER_EMAIL: роли «менеджер» в системе нет. */
 const MANAGER = 'manager@renovateam.am';
@@ -133,7 +133,19 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
       expect(reply.entryId.length).toBeGreaterThan(0);
       expect(reply.actions.length).toBeLessThanOrEqual(2);
       expect(reply.suggestions.length).toBeLessThanOrEqual(3);
-      expect(reply.needsContacts).toBe(true);
+      // Контакты разговор больше не требует, и просьба их оставить к ответу
+      // не приклеивается (§5.1).
+      expect(reply.needsContacts).toBe(false);
+      expect(reply.text).not.toContain(SERVICE_ENTRIES.contacts_request.answer.ru);
+    });
+
+    it('ответ на первое сообщение — ровно текст темы из базы знаний', async () => {
+      const sessionId = await startSession();
+      const { reply } = await sendMessage(sessionId, 'сколько стоит ремонт за квадратный метр');
+      const price = CHAT_ENTRIES.find((entry) => entry.id === 'price_per_sqm');
+
+      expect(reply.entryId).toBe('price_per_sqm');
+      expect(reply.text).toBe(price?.answer.ru);
     });
 
     it('подсказки под приветствием не повторяют кнопку расчёта', async () => {
@@ -201,7 +213,6 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
 
     it('больше 60 сообщений посетителя — 429 CHAT_SESSION_EXHAUSTED', async () => {
       const sessionId = await startSession();
-      await saveContacts(sessionId);
       // Шестьдесят сообщений вписываются напрямую: проверяется предел,
       // а не шестьдесят HTTP-запросов.
       await context.db.query(
@@ -217,20 +228,27 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
 
   // --- контакты ------------------------------------------------------------
 
-  describe('контакты обязательны', () => {
-    it('первый вопрос бесплатен, второй без контактов — 403, после контактов проходит', async () => {
+  describe('контакты необязательны для разговора', () => {
+    it('спрашивать можно без контактов сколько угодно: 403 больше нет', async () => {
+      // Было: второе сообщение без контактов отбивалось 403
+      // CHAT_CONTACTS_REQUIRED. Заказчик снял это требование — разговор
+      // бесплатен целиком, контакты нужны только чтобы позвать человека.
       const sessionId = await startSession();
 
-      const first = await sendMessage(sessionId, 'сколько стоит ремонт');
-      expect(first.reply.needsContacts).toBe(true);
+      for (const question of [
+        'сколько стоит ремонт',
+        'а сроки какие',
+        'что входит в ремонт под ключ',
+        'а гарантия есть',
+      ]) {
+        const { reply } = await sendMessage(sessionId, question);
+        expect(reply.needsContacts).toBe(false);
+      }
 
-      const second = await sendMessage(sessionId, 'а сроки какие', 403);
-      expect(second.error?.code).toBe('CHAT_CONTACTS_REQUIRED');
-
-      await saveContacts(sessionId);
-
-      const third = await sendMessage(sessionId, 'а сроки какие');
-      expect(third.reply.needsContacts).toBe(false);
+      // Ни одного контакта в сессии так и нет, и это нормальный разговор.
+      const row = await sessionRow(sessionId);
+      expect(row.lead_captured_at).toBeNull();
+      expect(row.contact_phone).toBeNull();
     });
 
     it('после сохранения контактов бот отвечает contacts_thanks', async () => {
@@ -344,16 +362,35 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
       expect((await sessionRow(sessionId)).handoff_requested_at).not.toBeNull();
     });
 
-    it('человека можно позвать и без контактов', async () => {
+    it('позвать человека без контактов — 403, после контактов проходит и уведомление уходит один раз', async () => {
+      // Единственное место, где контакты обязательны (§5.1): виджет на этот
+      // код показывает форму и повторяет вызов после её отправки.
       const sessionId = await startSession();
-      await context
+      await sendMessage(sessionId, 'сколько стоит ремонт 60 метров');
+
+      const denied = await context
+        .http()
+        .post(url(`/chat/sessions/${sessionId}/handoff`))
+        .expect(403);
+      expect((denied.body as { error: { code: string } }).error.code).toBe(
+        'CHAT_CONTACTS_REQUIRED',
+      );
+      // Отказ ничего не записал: запроса человека в сессии нет.
+      expect((await sessionRow(sessionId)).handoff_requested_at).toBeNull();
+      expect(leadEmails('CHAT_HANDOFF')).toHaveLength(0);
+
+      await saveContacts(sessionId);
+
+      const allowed = await context
         .http()
         .post(url(`/chat/sessions/${sessionId}/handoff`))
         .expect(200);
+      expect((allowed.body as { reply: Reply }).reply.entryId).toBe('handoff_done');
+      expect((await sessionRow(sessionId)).handoff_requested_at).not.toBeNull();
 
       const sent = leadEmails('CHAT_HANDOFF');
       expect(sent).toHaveLength(1);
-      expect(sent[0]!.text).toContain('Контакты посетитель не оставил');
+      expect(sent[0]!.text).toContain(PHONE_NORMALIZED);
     });
   });
 
@@ -412,11 +449,16 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот (интеграция)', () 
     });
 
     it('сессия без контактов, но с запросом человека, в список попадает', async () => {
+      // Правило §5.2 не изменилось: в список идут сессии с контактами ИЛИ с
+      // запросом человека. Через API такую сессию теперь не создать (handoff
+      // без контактов отвечает 403), поэтому флаг ставится прямо в базу —
+      // проверяется выборка, а не путь, которым она возникла. Так же
+      // выглядят разговоры, созданные до этого изменения.
       const sessionId = await startSession();
-      await context
-        .http()
-        .post(url(`/chat/sessions/${sessionId}/handoff`))
-        .expect(200);
+      await context.db.query(
+        `UPDATE "chat_sessions" SET "handoff_requested_at" = now() WHERE "id" = $1`,
+        [sessionId],
+      );
 
       const list = await leads();
       expect(list.items.map((item) => item.id)).toEqual([sessionId]);

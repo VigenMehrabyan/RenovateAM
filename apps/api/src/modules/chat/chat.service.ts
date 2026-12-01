@@ -115,21 +115,14 @@ export class ChatService implements ChatPublicService {
       );
     }
 
-    // Приветствие и первый вопрос бесплатны, дальше нужны контакты (§5.1).
-    const hasContacts = session.leadCapturedAt !== null;
-    if (!hasContacts && visitorMessages >= 1) {
-      throw new AppException(
-        403,
-        ErrorCode.CHAT_CONTACTS_REQUIRED,
-        'Contacts are required to continue the conversation',
-      );
-    }
+    // Контактов разговор не требует: спрашивать можно сколько угодно в
+    // пределах MAX_VISITOR_MESSAGES. Контакты нужны ровно в одном месте —
+    // когда посетитель просит живого человека (§5.1, requestHandoff).
 
     // Язык определяется для каждого сообщения заново и запоминается в сессии:
     // ответы, приветствие и письма менеджеру идут на нём (§2).
     const locale = detectLocale(text, session.locale, CHAT_ENTRIES);
-    const needsContacts = !hasContacts;
-    const reply = this.answer(text, locale, needsContacts);
+    const reply = this.answer(text, locale);
 
     const now = new Date();
     await this.repository.appendMessages(
@@ -182,6 +175,18 @@ export class ChatService implements ChatPublicService {
 
   async requestHandoff(sessionId: string): Promise<ChatReply> {
     const session = await this.requireLiveSession(sessionId);
+
+    // Единственное место, где контакты обязательны (§5.1): звать человека без
+    // имени и телефона бессмысленно — менеджеру некуда звонить. Виджет на этот
+    // код показывает форму контактов и повторяет вызов после её отправки.
+    if (session.leadCapturedAt === null) {
+      throw new AppException(
+        403,
+        ErrorCode.CHAT_CONTACTS_REQUIRED,
+        'Contacts are required to call a human',
+      );
+    }
+
     const reply = this.serviceReply('handoff_done', session.locale);
 
     // Идемпотентность: повторный вызов не плодит уведомления (§5.1).
@@ -275,55 +280,42 @@ export class ChatService implements ChatPublicService {
   }
 
   /** Решение движка, обёрнутое в ответ API. */
-  private answer(text: string, locale: Locale, needsContacts: boolean): ChatReply {
+  private answer(text: string, locale: Locale): ChatReply {
     const outcome = searchKnowledge(text, CHAT_ENTRIES);
 
-    let reply: ChatReply;
     switch (outcome.kind) {
       case 'ANSWER':
-        reply = {
+        return {
           text: outcome.entry.answer[localeKey(locale)],
           entryId: outcome.entry.id,
           actions: (outcome.entry.actions ?? []).slice(0, MAX_ACTIONS),
           suggestions: [],
-          needsContacts,
+          needsContacts: false,
         };
-        break;
 
       case 'CLARIFY': {
         // Бот не угадывает между двумя близкими темами, а переспрашивает.
         const labels = [outcome.first, outcome.second].map(
           (entry) => entry.label[localeKey(locale)],
         );
-        reply = {
+        return {
           text: SERVICE_ENTRIES.clarify.answer[localeKey(locale)]
             .replace('{{a}}', labels[0] as string)
             .replace('{{b}}', labels[1] as string),
           entryId: SERVICE_ENTRIES.clarify.id,
           actions: (SERVICE_ENTRIES.clarify.actions ?? []).slice(0, MAX_ACTIONS),
           suggestions: labels.slice(0, MAX_SUGGESTIONS),
-          needsContacts,
+          needsContacts: false,
         };
-        break;
       }
 
       case 'FALLBACK':
-        reply = this.serviceReply('fallback', locale, {
-          needsContacts,
+        return this.serviceReply('fallback', locale, {
           // Подсказки вместо «спросите иначе»: по названиям тем видно,
           // о чём бот вообще умеет говорить.
           suggestions: this.topicSuggestions(locale),
         });
-        break;
     }
-
-    if (!needsContacts) return reply;
-
-    // Первое сообщение: к ответу добавляется просьба оставить контакты —
-    // отдельной репликой бота виджету пришлось бы рисовать два пузыря,
-    // а форма и так появляется внутри ленты (§7.3).
-    const request = SERVICE_ENTRIES.contacts_request.answer[localeKey(locale)];
-    return { ...reply, text: `${reply.text}\n\n${request}` };
   }
 
   /**
@@ -331,10 +323,9 @@ export class ChatService implements ChatPublicService {
    *
    * Контракт обещает `contacts_thanks` «и, если посетитель ждал ответа на
    * вопрос, сразу ответ на него». Нормальным ходом такого долга не возникает:
-   * первый вопрос отвечается бесплатно, а второй до контактов получает 403
-   * и не сохраняется. Долг остаётся возможен только как след сбоя — когда
-   * последним в разговоре лежит сообщение посетителя без ответа бота;
-   * тогда на него и отвечаем.
+   * каждое сообщение посетителя получает ответ в том же запросе. Долг
+   * остаётся возможен только как след сбоя — когда последним в разговоре
+   * лежит сообщение посетителя без ответа бота; тогда на него и отвечаем.
    */
   private async contactsReply(session: ChatSession): Promise<ChatReply> {
     const thanks = this.serviceReply('contacts_thanks', session.locale);
@@ -342,7 +333,7 @@ export class ChatService implements ChatPublicService {
 
     let reply = thanks;
     if (last && last.role === 'VISITOR') {
-      const answer = this.answer(last.text, session.locale, false);
+      const answer = this.answer(last.text, session.locale);
       reply = { ...answer, text: `${thanks.text}\n\n${answer.text}` };
     }
 
@@ -356,7 +347,7 @@ export class ChatService implements ChatPublicService {
   private serviceReply(
     id: keyof typeof SERVICE_ENTRIES,
     locale: Locale,
-    extra: { needsContacts?: boolean; suggestions?: string[] } = {},
+    extra: { suggestions?: string[] } = {},
   ): ChatReply {
     const entry = SERVICE_ENTRIES[id];
     return {
@@ -364,7 +355,7 @@ export class ChatService implements ChatPublicService {
       entryId: entry.id,
       actions: (entry.actions ?? []).slice(0, MAX_ACTIONS),
       suggestions: (extra.suggestions ?? []).slice(0, MAX_SUGGESTIONS),
-      needsContacts: extra.needsContacts ?? false,
+      needsContacts: false,
     };
   }
 
