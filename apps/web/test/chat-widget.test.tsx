@@ -16,6 +16,10 @@ import { makeUser, renderWithProviders } from './render';
  * Паузы «бот печатает» настоящие (400–700 мс, §7.3), поэтому ожидания
  * заданы явными таймаутами, а не подкруткой часов: проверяется то же
  * поведение, что увидит посетитель.
+ *
+ * Про контакты здесь две группы тестов, и они держат новое поведение с двух
+ * сторон: разговор свободный (формы в ленте нет ни после первого ответа, ни
+ * после третьего) и форма появляется ровно по кнопке «позвать человека».
  */
 const WAIT = { timeout: 4000 };
 
@@ -51,6 +55,14 @@ async function askFirstQuestion(text = 'Сколько стоит ремонт?'
   await userEvent.type(screen.getByLabelText('Ваш вопрос'), text);
   await userEvent.click(screen.getByRole('button', { name: 'Отправить' }));
   await screen.findByText(/считается от площади/, undefined, WAIT);
+}
+
+/** Заполняет открытую форму контактов верными значениями и отправляет её. */
+async function fillContacts(): Promise<void> {
+  await userEvent.type(screen.getByLabelText('Имя'), 'Ани');
+  await userEvent.type(screen.getByLabelText('Телефон'), '099 09 94 57');
+  await userEvent.type(screen.getByLabelText('E-mail'), 'ani@example.am');
+  await userEvent.click(screen.getByRole('button', { name: 'Позвать специалиста' }));
 }
 
 describe('виджет чата: открытие и закрытие', () => {
@@ -164,31 +176,134 @@ describe('виджет чата: открытие и закрытие', () => {
   });
 });
 
-describe('виджет чата: форма контактов', () => {
-  it('появляется внутри ленты после первого ответа бота', async () => {
+describe('виджет чата: свободный разговор', () => {
+  /*
+   * Жалоба заказчика была ровно про это: форма «имя, телефон, почта»
+   * выскакивала сразу после первого ответа бота и без неё разговор не шёл.
+   * Теперь контакты спрашиваются в одном месте — по кнопке «позвать
+   * человека», — и этот тест краснеет, если форма вернётся в ленту сама.
+   */
+  it('после первого ответа бота формы контактов в ленте НЕТ', async () => {
     await openChat();
-    expect(screen.queryByText('Как с вами связаться?')).not.toBeInTheDocument();
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
 
     await askFirstQuestion();
 
-    const title = await screen.findByText('Как с вами связаться?', undefined, WAIT);
-    expect(title).toBeInTheDocument();
+    // Ответ есть, пауза «печатает» прошла — форме появиться было где и когда.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Имя')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Телефон')).not.toBeInTheDocument();
+    // И поле ввода осталось рабочим: разговор ничем не заперт.
+    expect(screen.getByLabelText('Ваш вопрос')).not.toBeDisabled();
+  });
+
+  it('второе и третье сообщения уходят и получают ответ без всякой формы', async () => {
+    await openChat();
+    await askFirstQuestion();
+
+    await userEvent.type(screen.getByLabelText('Ваш вопрос'), 'Какие сроки?');
+    await userEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(await screen.findByText(/около трёх месяцев/, undefined, WAIT)).toBeInTheDocument();
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Ваш вопрос'), 'Покажите работы');
+    await userEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    expect(await screen.findByText(/собраны в Instagram/, undefined, WAIT)).toBeInTheDocument();
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
+
+    // Все три вопроса дошли до сервера, ни один не упёрся в 403.
+    expect(mock.server.calls.filter((call) => call.path.endsWith('/messages'))).toHaveLength(3);
+    expect(screen.queryByText(/оставьте, пожалуйста, контакты/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('виджет чата: контакты по кнопке «позвать человека»', () => {
+  it('без контактов показывает форму и ничего не шлёт на сервер', async () => {
+    await openChat();
+    await askFirstQuestion();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать человека' }));
+
+    const title = await screen.findByText('Зовём специалиста');
     // Форма — элемент ленты, а не отдельное модальное окно.
     expect(title.closest('ol.chat-messages')).not.toBeNull();
     expect(screen.getByLabelText('Имя')).toBeInTheDocument();
     expect(screen.getByLabelText('Телефон')).toBeInTheDocument();
     expect(screen.getByLabelText('E-mail')).toBeInTheDocument();
+    // Звать человека без обратного адреса незачем: запрос ещё не ушёл.
+    expect(mock.server.calls.filter((call) => call.path.endsWith('/handoff'))).toHaveLength(0);
+  });
+
+  it('кнопка «позвать человека» под ответом бота ведёт себя так же', async () => {
+    await openChat();
+
+    // Ответ `contact` несёт кнопки CALL и HUMAN (§3.1), так что «позвать
+    // человека» проверяется именно та, что в ленте, а не в подвале панели.
+    await userEvent.type(screen.getByLabelText('Ваш вопрос'), 'Дайте телефон');
+    await userEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+    await screen.findByText(/WhatsApp/, undefined, WAIT);
+
+    const inThread = screen
+      .getAllByRole('button', { name: 'Позвать человека' })
+      .find((node) => node.classList.contains('chat-action'));
+    expect(inThread).toBeDefined();
+    await userEvent.click(inThread as HTMLElement);
+
+    expect(await screen.findByText('Зовём специалиста')).toBeInTheDocument();
+  });
+
+  it('после отправки контактов запрос на человека уходит сам, ровно один раз', async () => {
+    await openChat();
+    await askFirstQuestion();
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать человека' }));
+    await screen.findByText('Зовём специалиста');
+
+    await fillContacts();
+
+    // Повторно нажимать кнопку не нужно: виджет довёл запрос сам.
+    await screen.findByText(/Передал разговор менеджеру/, undefined, WAIT);
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
+    expect(mock.server.calls.filter((call) => call.path.endsWith('/handoff'))).toHaveLength(1);
+    // И менеджер видит лид с контактами и с флагом «просил человека» (§5.2).
+    expect(mock.server.rows()[0]).toMatchObject({
+      contactName: 'Ани',
+      contactPhone: '+37499099457',
+      handoffRequested: true,
+    });
+  });
+
+  it('с уже сохранёнными контактами срабатывает сразу, без формы', async () => {
+    await openChat();
+    await askFirstQuestion();
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать человека' }));
+    await screen.findByText('Зовём специалиста');
+    await fillContacts();
+    await screen.findByText(/Передал разговор менеджеру/, undefined, WAIT);
+
+    // Контакты уже есть — второе нажатие формы не показывает вовсе.
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать человека' }));
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(mock.server.calls.filter((call) => call.path.endsWith('/handoff'))).toHaveLength(2);
+    }, WAIT);
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Имя')).not.toBeInTheDocument();
   });
 
   it('ошибка телефона и почты показывается под своим полем', async () => {
     await openChat();
     await askFirstQuestion();
-    await screen.findByText('Как с вами связаться?', undefined, WAIT);
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать человека' }));
+    await screen.findByText('Зовём специалиста');
 
     await userEvent.type(screen.getByLabelText('Имя'), 'Ани');
     await userEvent.type(screen.getByLabelText('Телефон'), '12345');
     await userEvent.type(screen.getByLabelText('E-mail'), 'ani@');
-    await userEvent.click(screen.getByRole('button', { name: 'Продолжить разговор' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать специалиста' }));
 
     const phoneError = await screen.findByText(/Не похоже на армянский номер/);
     const emailError = await screen.findByText(/Проверьте адрес/);
@@ -201,22 +316,21 @@ describe('виджет чата: форма контактов', () => {
     expect(phone).toHaveAttribute('aria-invalid', 'true');
     expect(phone.getAttribute('aria-describedby')).toContain(phoneError.id);
     expect(email.getAttribute('aria-describedby')).toContain(emailError.id);
-    // Пока номер не исправлен, на сервер ничего не ушло.
+    // Пока номер не исправлен, ни контакты, ни запрос на человека не ушли.
     expect(mock.server.calls.some((call) => call.path.endsWith('/contacts'))).toBe(false);
+    expect(mock.server.calls.some((call) => call.path.endsWith('/handoff'))).toBe(false);
   });
 
   it('верные контакты уходят нормализованными и форма исчезает', async () => {
     await openChat();
     await askFirstQuestion();
-    await screen.findByText('Как с вами связаться?', undefined, WAIT);
+    await userEvent.click(screen.getByRole('button', { name: 'Позвать человека' }));
+    await screen.findByText('Зовём специалиста');
 
-    await userEvent.type(screen.getByLabelText('Имя'), 'Ани');
-    await userEvent.type(screen.getByLabelText('Телефон'), '099 09 94 57');
-    await userEvent.type(screen.getByLabelText('E-mail'), 'ani@example.am');
-    await userEvent.click(screen.getByRole('button', { name: 'Продолжить разговор' }));
+    await fillContacts();
 
     await screen.findByText(/Спасибо! Записал/, undefined, WAIT);
-    expect(screen.queryByText('Как с вами связаться?')).not.toBeInTheDocument();
+    expect(screen.queryByText('Зовём специалиста')).not.toBeInTheDocument();
 
     const call = mock.server.calls.find((item) => item.path.endsWith('/contacts'));
     expect(call?.body).toEqual({

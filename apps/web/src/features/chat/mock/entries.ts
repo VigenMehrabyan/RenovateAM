@@ -24,11 +24,6 @@ export const MOCK_SERVICE: Record<string, Record<MockLocale, string>> = {
     hy: 'Բարև Ձեզ: Կօգնեմ հասկանալ վերանորոգման գինն ու ժամկետները: Հարցրեք սովորական բառերով:',
     en: 'Hello! I can help you with renovation prices and timelines. Ask anything in plain words.',
   },
-  contacts_request: {
-    ru: 'Чтобы продолжить разговор, оставьте, пожалуйста, имя, телефон и почту — так менеджер сможет ответить точнее.',
-    hy: 'Զրույցը շարունակելու համար թողեք անունը, հեռախոսն ու էլ. փոստը — մենեջերը կպատասխանի ավելի ճշգրիտ:',
-    en: 'To continue, please leave your name, phone and email so a manager can answer precisely.',
-  },
   contacts_thanks: {
     ru: 'Спасибо! Записал. Менеджер свяжется с вами в рабочее время.',
     hy: 'Շնորհակալություն: Գրանցեցի: Մենեջերը կկապվի Ձեզ հետ աշխատանքային ժամերին:',

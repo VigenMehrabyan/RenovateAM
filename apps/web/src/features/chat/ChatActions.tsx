@@ -5,7 +5,9 @@
  * Назначение берётся из `actions.ts`: внутренние маршруты — обычным `<Link>`
  * (приложение не перезагружается, разговор не обрывается), Instagram —
  * новая вкладка с `rel="noopener"`, «позвать человека» — не ссылка, а запрос
- * `POST /chat/sessions/:id/handoff`.
+ * `POST /chat/sessions/:id/handoff`. Если контактов ещё нет, этот запрос
+ * сначала показывает форму контактов в ленте и уходит сам после её
+ * отправки (см. `use-chat.ts`); кнопка об этом ничего не знает.
  */
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';

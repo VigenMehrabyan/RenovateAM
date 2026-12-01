@@ -12,7 +12,13 @@
  *    стирается, а приветствие новой сессии не дублируется — посетитель
  *    ничего не замечает, как и требует контракт;
  *  · перед ответом бота показывается индикатор «печатает» 400–700 мс:
- *    мгновенная выдача выглядит как подстановка.
+ *    мгновенная выдача выглядит как подстановка;
+ *  · контакты спрашиваются РОВНО в одном месте — когда посетитель сам нажал
+ *    «позвать человека». Разговор до этого свободный: ни первый ответ бота,
+ *    ни любой следующий форму не показывают. `POST /messages` контактов не
+ *    требует, а `POST /handoff` без них отвечает `403 CHAT_CONTACTS_REQUIRED`
+ *    — это не ошибка для посетителя, а пропущенная форма, и после её
+ *    отправки запрос на человека доводится автоматически, одним разом.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toApiLocale } from '@/i18n';
@@ -67,7 +73,7 @@ export interface ChatController {
   busy: boolean;
   /** Показывать индикатор «бот печатает». */
   typing: boolean;
-  /** Форма контактов внутри ленты. */
+  /** Форма контактов внутри ленты: появляется только перед вызовом человека. */
   needsContacts: boolean;
   contactsSaved: boolean;
   /** Код ошибки для `errors.*`; `null` — ошибки нет. */
@@ -93,6 +99,13 @@ export function useChat(locale: Locale): ChatController {
   const sessionId = useRef<string | null>(null);
   const started = useRef(false);
   const alive = useRef(true);
+  /**
+   * Посетитель уже нажал «позвать человека», а контактов не было: форма
+   * открыта, и после её отправки запрос на человека нужно довести самим.
+   * Это ref, а не состояние: его читают обработчики, а рисовать по нему
+   * нечего — форму показывает `needsContacts`.
+   */
+  const handoffPending = useRef(false);
 
   useEffect(() => {
     alive.current = true;
@@ -111,6 +124,7 @@ export function useChat(locale: Locale): ChatController {
       messages,
       needsContacts,
       contactsSaved,
+      handoffPending: handoffPending.current,
     });
   }, [messages, needsContacts, contactsSaved]);
 
@@ -134,6 +148,7 @@ export function useChat(locale: Locale): ChatController {
         setMessages([botMessage(created.reply)]);
         setNeedsContacts(created.reply.needsContacts);
         setContactsSaved(false);
+        handoffPending.current = false;
       }
       return created.sessionId;
     },
@@ -189,7 +204,8 @@ export function useChat(locale: Locale): ChatController {
   /**
    * Переводит отказ в код для `errors.*`. Два случая разбираются здесь, а не
    * в разметке: `403 CHAT_CONTACTS_REQUIRED` — это не ошибка для посетителя,
-   * а пропущенная форма контактов, а `429` закрывает разговор насовсем.
+   * а пропущенная форма контактов (приходит только с `handoff`), а `429`
+   * закрывает разговор насовсем.
    */
   const handleError = useCallback((error: unknown): string | null => {
     if (!(error instanceof ApiError)) return 'UNKNOWN';
@@ -210,6 +226,7 @@ export function useChat(locale: Locale): ChatController {
       setMessages(stored.messages);
       setNeedsContacts(stored.needsContacts);
       setContactsSaved(stored.contactsSaved);
+      handoffPending.current = stored.handoffPending;
       // Лента восстановлена, но приветствие в ней уже было: нового запроса
       // не делаем. Если сессия на сервере умерла, это выяснится на первом
       // сообщении и обработается как `404`.
@@ -256,6 +273,34 @@ export function useChat(locale: Locale): ChatController {
     [applyReply, busy, handleError, withSession],
   );
 
+  /**
+   * Сам вызов человека. Вынесен отдельно, потому что у него два входа:
+   * нажатие кнопки с уже сохранёнными контактами и доведение запроса сразу
+   * после того, как контакты оставили в форме. `busy` здесь не трогается —
+   * им распоряжается вызывающий, иначе второй вход снимал бы блокировку
+   * посреди чужого запроса.
+   */
+  const runHandoff = useCallback(async (): Promise<void> => {
+    try {
+      const { reply } = await withSession((id) => chatApi.handoff(id));
+      await applyReply(reply, true);
+      /*
+       * Сервер всё-таки просит контакты. Так бывает, когда лента поднята из
+       * снимка вкладки, а сессия на сервере уже новая и пустая: `handoff`
+       * ответил `needsContacts`, форму показал `applyReply`, и запрос нужно
+       * будет довести после её отправки.
+       */
+      if (reply.needsContacts) handoffPending.current = true;
+    } catch (error) {
+      setTyping(false);
+      // `403 CHAT_CONTACTS_REQUIRED` — тот же случай, но отказом (§5.1).
+      if (error instanceof ApiError && error.code === CHAT_CONTACTS_REQUIRED) {
+        handoffPending.current = true;
+      }
+      setErrorCode(handleError(error));
+    }
+  }, [applyReply, handleError, withSession]);
+
   const submitContacts = useCallback(
     async (values: ChatContactsValues): Promise<boolean> => {
       setBusy(true);
@@ -272,6 +317,12 @@ export function useChat(locale: Locale): ChatController {
         setNeedsContacts(false);
         setContactsSaved(true);
         await applyReply(reply, true);
+        // Форму открыла кнопка «позвать человека» — доводим её запрос сами:
+        // нажимать второй раз посетителю незачем, он уже всё сказал.
+        if (handoffPending.current) {
+          handoffPending.current = false;
+          await runHandoff();
+        }
         return true;
       } catch (error) {
         setErrorCode(handleError(error));
@@ -280,25 +331,29 @@ export function useChat(locale: Locale): ChatController {
         if (alive.current) setBusy(false);
       }
     },
-    [applyReply, handleError, withSession],
+    [applyReply, handleError, runHandoff, withSession],
   );
 
+  /**
+   * «Позвать человека» — единственное место, где спрашиваются контакты.
+   * Контакты есть — зовём сразу; нет — показываем форму и ничего не шлём:
+   * запрос без обратного адреса менеджеру бесполезен, а лишний `403` ради
+   * того, чтобы узнать уже известное, посетитель ждал бы впустую.
+   */
   const requestHandoff = useCallback((): void => {
     if (busy) return;
-    setBusy(true);
     setErrorCode(null);
+    if (!contactsSaved) {
+      handoffPending.current = true;
+      setNeedsContacts(true);
+      return;
+    }
+    setBusy(true);
     void (async () => {
-      try {
-        const { reply } = await withSession((id) => chatApi.handoff(id));
-        await applyReply(reply, true);
-      } catch (error) {
-        setTyping(false);
-        setErrorCode(handleError(error));
-      } finally {
-        if (alive.current) setBusy(false);
-      }
+      await runHandoff();
+      if (alive.current) setBusy(false);
     })();
-  }, [applyReply, busy, handleError, withSession]);
+  }, [busy, contactsSaved, runHandoff]);
 
   return {
     messages,
