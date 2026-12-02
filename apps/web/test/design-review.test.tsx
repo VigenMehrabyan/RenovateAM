@@ -356,4 +356,8 @@ describe('п. 12: кнопки-переключатели', () => {
     expect(label).toContain('overflow-wrap: anywhere');
     expect(label).not.toContain('nowrap');
   });
+
+  it('на телефоне уже 360 px варианты стоят друг под другом', () => {
+    expect(CSS).toMatch(/@media \(max-width: 359px\) \{\s+\.segmented \{\s+grid-auto-flow: row;/);
+  });
 });
