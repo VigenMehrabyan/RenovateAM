@@ -96,7 +96,10 @@ export function Layout(): JSX.Element {
               Без этого во flex-строке на 768–960 px он ужимался по ширине при
               неизменной высоте — на 768 px надпись сплющивало до 92 px
               (вместо 223 px) и она переставала читаться. */}
-          <Link to="/" className="touch-target flex min-w-[44px] shrink-0 items-center py-1">
+          <Link
+            to="/"
+            className="touch-target flex min-h-[48px] min-w-[44px] shrink-0 items-center py-1"
+          >
             <HeaderLogo />
           </Link>
 
@@ -137,14 +140,14 @@ export function Layout(): JSX.Element {
                 {t('nav.logout')}
               </Button>
             ) : (
-              <Link to="/login" className={`${NAV_LINK} hidden lg:inline-flex`}>
+              <Link to="/login" className={`${NAV_LINK} hidden min-h-[48px] lg:inline-flex`}>
                 {t('nav.login')}
               </Link>
             )}
             <button
               ref={menuButtonRef}
               type="button"
-              className="touch-target min-w-[44px] shrink-0 whitespace-nowrap rounded-xl border border-ink-300 px-3 text-sm lg:hidden"
+              className="touch-target min-h-[48px] min-w-[44px] shrink-0 whitespace-nowrap rounded-xl border border-ink-300 px-3 text-sm lg:hidden"
               aria-expanded={menuOpen}
               aria-controls="mobile-menu"
               onClick={() => setMenuOpen((open) => !open)}

@@ -91,7 +91,7 @@ export function RegisterPage(): JSX.Element {
         <Alert tone="warning" className="mt-4" title={t('errors.EMAIL_ALREADY_REGISTERED')}>
           <Link
             to="/login"
-            className="touch-target inline-flex items-center text-accent-500 underline underline-offset-4"
+            className="touch-target inline-flex min-w-[44px] items-center justify-center text-accent-500 underline underline-offset-4"
           >
             {t('auth.register.loginLink')}
           </Link>
@@ -195,7 +195,7 @@ export function RegisterPage(): JSX.Element {
         {t('auth.register.hasAccount')}{' '}
         <Link
           to="/login"
-          className="touch-target inline-flex items-center text-accent-500 underline underline-offset-4"
+          className="touch-target inline-flex min-w-[44px] items-center justify-center text-accent-500 underline underline-offset-4"
         >
           {t('auth.register.loginLink')}
         </Link>

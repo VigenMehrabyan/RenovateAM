@@ -467,9 +467,15 @@ export function Section({
 /** Пара «поле — значение» для карточек параметров. */
 export function DataRow({ label, value }: { label: string; value: ReactNode }): JSX.Element {
   return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-ink-100 py-2 last:border-b-0">
-      <dt className="user-text min-w-0 text-sm text-ink-600">{label}</dt>
-      <dd className="user-text min-w-0 text-right text-sm font-medium text-ink-900">{value}</dd>
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-ink-100 py-2 last:border-b-0">
+      {/* Подпись не переносится: место отдаёт значение («Состояние объекта»
+          раньше ломалось на две строки при свободной ширине). */}
+      <dt className="shrink-0 whitespace-nowrap text-sm text-ink-600">{label}</dt>
+      {/* Не помещается рядом с подписью — уходит на свою строку справа, а не
+          рвётся посреди слова (hy «Ամբողջական վերանորոգում» на 360 px). */}
+      <dd className="user-text ml-auto min-w-0 text-right text-sm font-medium text-ink-900">
+        {value}
+      </dd>
     </div>
   );
 }

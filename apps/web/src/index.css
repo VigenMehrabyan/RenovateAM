@@ -228,7 +228,8 @@
     background: rgb(14 43 37 / 6%);
   }
   .language-switcher {
-    padding: 3px;
+    /* 44 + 2·1 + 2·1 = 48: вровень с «Узнать цену» и «Меню». */
+    padding: 1px;
     gap: 2px;
     border-radius: 14px;
     background: rgb(14 43 37 / 5%);
@@ -335,18 +336,22 @@
     line-height: 1.25;
     text-align: center;
     cursor: pointer;
-    /* `min-width: 0` и `anywhere`: длинное слово («ապամոնտաժմամբ»)
-       переносится внутри, а не раздвигает подпись шире её колонки. С
-       `break-word` минимальная ширина не уменьшалась, и на 320-390 px
-       армянские подписи вылезали за группу. Уже 360 px варианты стоят
-       друг под другом (ниже), и слова не рвутся вовсе. */
+    /* Перенос только между словами, внутри слова никогда (решение
+       заказчика). Слово, которое не помещается, переводит всю группу
+       в столбик: см. `segmentedLayout` в CalculatorForm.tsx. */
     min-width: 0;
-    overflow-wrap: anywhere;
-    hyphens: auto;
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: manual;
+    text-wrap: balance;
     transition:
       background-color 160ms ease-out,
       color 160ms ease-out,
       box-shadow 160ms ease-out;
+  }
+  .segmented[data-layout='column'] {
+    grid-auto-flow: row;
+    grid-auto-rows: 1fr;
   }
   .segmented-option:hover > input:not(:checked) + span {
     background: rgb(255 255 255 / 85%);
@@ -386,6 +391,26 @@
     border-radius: 22px;
     min-width: 0;
   }
+  /* Карточка пакета — четыре строки общей подсетки: название, цена,
+     описание, кнопка. Соседние карточки в ряду совпадают построчно. */
+  .package-card {
+    display: grid;
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    row-gap: 0;
+  }
+  /* Название переносится только между словами: армянское
+     «Նախապատրաստական աշխատանքներ» рвалось посреди слова. До 1024 px кегль
+     20 px, там колонка уже. */
+  .package-title {
+    font-size: 1.25rem;
+    overflow-wrap: normal;
+  }
+  @media (min-width: 1024px) {
+    .package-title {
+      font-size: 1.5rem;
+    }
+  }
   .faq-item {
     overflow: hidden;
   }
@@ -403,8 +428,10 @@
   }
   .auth-page {
     margin-block: clamp(1rem, 4vw, 3rem);
-    width: calc(100% - 2rem);
-    padding: clamp(1.25rem, 4vw, 2.5rem);
+    /* `!important`: утилиты `w-full px-4` из <Page> иначе перебивают ширину,
+       и на телефоне карточка вставала вплотную к краям экрана. */
+    width: calc(100% - 2rem) !important;
+    padding: clamp(1.25rem, 4vw, 2.5rem) !important;
     background: rgb(255 255 255 / 90%);
     border: 1px solid #fff;
     border-radius: 28px;
@@ -454,13 +481,23 @@
     font: inherit;
     text-align: inherit;
   }
+  /* Подпись выбранного варианта видна целиком: длинная армянская
+     («Նախապատրաստական աշխատանքներ») переносится между словами, а не
+     обрезается многоточием. Внутри слова не рвётся. */
   select.field-control > button > .select-value {
     display: block;
     min-width: 0;
     flex: 1 1 auto;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    white-space: normal;
+    overflow-wrap: normal;
+    text-wrap: balance;
+  }
+  /* Справа 14 px вместо 32: в base-select стрелка стоит в потоке, а не
+     поверх поля, и запас под нативную стрелку только отнимал место у
+     подписи (hy «Նախապատրաստական» на 320 px не помещалась целым словом). */
+  select.field-control {
+    white-space: normal;
+    padding-right: 14px;
   }
   select.field-control::picker-icon {
     flex: none;
@@ -1043,14 +1080,5 @@
 @media not (pointer: coarse) {
   .only-coarse-pointer {
     display: none;
-  }
-}
-
-/* Самые узкие телефоны: варианты переключателя друг под другом. Иначе
-   армянские подписи рвались посреди слова с одной буквой на строке
-   («Նորակառույ / ց»): словаря переносов для армянского в браузере нет. */
-@media (max-width: 359px) {
-  .segmented {
-    grid-auto-flow: row;
   }
 }

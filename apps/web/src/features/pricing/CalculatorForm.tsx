@@ -4,7 +4,7 @@
  * уходит фоном, только ради аналитики, и его провал результат не отменяет.
  */
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { UseFormRegisterReturn } from 'react-hook-form';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -96,13 +96,15 @@ export function CalculatorForm(): JSX.Element {
   const areaError = errors.areaSqm?.message ? t(errors.areaSqm.message) : undefined;
 
   return (
-    <form onSubmit={onSubmit} noValidate className="calculator-form grid gap-4 sm:grid-cols-2">
+    // Одна колонка на всех ширинах: в паре соседние группы получали разную
+    // высоту, как только подпись в одной из них переносилась (en «Apartment»
+    // на 1440 px). По одной группе в ряд соседей разной высоты нет.
+    <form onSubmit={onSubmit} noValidate className="calculator-form grid gap-4 lg:gap-3">
       <Field
         id="areaSqm"
         label={`${t('calculator.area')}, ${t('calculator.areaUnit')}`}
         hint={t('calculator.areaHint')}
         error={areaError}
-        className="sm:col-span-2"
       >
         <TextInput
           id="areaSqm"
@@ -119,9 +121,6 @@ export function CalculatorForm(): JSX.Element {
         />
       </Field>
 
-      {/* Рядом стоят только короткие варианты (квартира/дом, до/от 3 м):
-          длинные («Стандартный», «Вторичка с демонтажом») в половине
-          колонки рвались посреди слова, поэтому идут во всю ширину. */}
       <Segmented
         name="objectType"
         label={t('calculator.objectType')}
@@ -142,7 +141,7 @@ export function CalculatorForm(): JSX.Element {
         field={register('ceilingHeight')}
       />
 
-      <Field id="workScope" label={t('calculator.workScope')} className="sm:col-span-2">
+      <Field id="workScope" label={t('calculator.workScope')}>
         <Select id="workScope" {...register('workScope')}>
           {WORK_SCOPES.map((value) => (
             <option key={value} value={value}>
@@ -154,7 +153,6 @@ export function CalculatorForm(): JSX.Element {
 
       <Segmented
         name="finishPackage"
-        className="sm:col-span-2"
         label={t('calculator.finishPackage')}
         hint={finishPackage === 'DESIGNER' ? t('calculator.designerHint') : undefined}
         options={FINISH_PACKAGES.map((value) => ({
@@ -166,7 +164,6 @@ export function CalculatorForm(): JSX.Element {
 
       <Segmented
         name="condition"
-        className="sm:col-span-2"
         label={t('calculator.condition')}
         options={CONDITIONS.map((value) => ({
           value,
@@ -175,7 +172,7 @@ export function CalculatorForm(): JSX.Element {
         field={register('condition')}
       />
 
-      <Button type="submit" className="mt-1 w-full sm:col-span-2" disabled={isSubmitting}>
+      <Button type="submit" className="mt-1 w-full" disabled={isSubmitting}>
         {t('calculator.submit')}
         <Icon name="arrow" />
       </Button>
@@ -206,13 +203,15 @@ function Segmented({
   field: UseFormRegisterReturn;
 }): JSX.Element {
   const hintId = `${name}-hint`;
+  const group = useRef<HTMLDivElement>(null);
+  useSegmentedLayout(group, options.map((option) => option.label).join('|'));
   return (
     <fieldset
       className={`segmented-field ${className}`}
       aria-describedby={hint ? hintId : undefined}
     >
       <legend className="field-label">{label}</legend>
-      <div className="segmented">
+      <div ref={group} className="segmented" data-layout="row">
         {options.map((option) => (
           <label key={option.value} className="segmented-option">
             <input type="radio" className="sr-only" value={option.value} {...field} />
@@ -227,4 +226,55 @@ function Segmented({
       ) : null}
     </fieldset>
   );
+}
+
+/**
+ * Строкой или столбиком (pixel-perfect ревью, декабрь 2026).
+ *
+ * Подпись варианта переносится только между словами, внутри слова никогда.
+ * Если хоть одно слово хоть одной подписи не помещается в свою ячейку
+ * строкой, вся группа встаёт столбиком на всю ширину. Ячейки одной группы
+ * всегда одного размера: в строке их выравнивает ряд сетки, в столбике
+ * `grid-auto-rows: 1fr`.
+ *
+ * Слово, которое не помещается, выпирает из ячейки: `scrollWidth` подписи
+ * больше `clientWidth`. Это и есть замер, без таблиц ширин под шрифты.
+ */
+export function segmentedLayout(group: HTMLElement): 'row' | 'column' {
+  group.dataset.layout = 'row';
+  const labels = group.querySelectorAll<HTMLElement>('.segmented-option > span');
+  const overflows = Array.from(labels).some((label) => label.scrollWidth > label.clientWidth + 0.5);
+  return overflows ? 'column' : 'row';
+}
+
+/** Пересчёт раскладки группы: при смене ширины, языка и после загрузки шрифтов. */
+function useSegmentedLayout(group: { current: HTMLDivElement | null }, labels: string): void {
+  useLayoutEffect(() => {
+    const node = group.current;
+    if (!node) return;
+    let width = -1;
+    const fit = (force: boolean): void => {
+      // Смена раскладки меняет только высоту группы: по ней пересчитывать
+      // нечего, иначе наблюдатель гонял бы сам себя.
+      if (!force && node.clientWidth === width) return;
+      width = node.clientWidth;
+      node.dataset.layout = segmentedLayout(node);
+    };
+    fit(true);
+    let alive = true;
+    void document.fonts?.ready.then(() => {
+      if (alive) fit(true);
+    });
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        alive = false;
+      };
+    }
+    const observer = new ResizeObserver(() => fit(false));
+    observer.observe(node);
+    return () => {
+      alive = false;
+      observer.disconnect();
+    };
+  }, [group, labels]);
 }

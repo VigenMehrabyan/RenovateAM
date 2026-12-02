@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '@/App';
+import { segmentedLayout } from '@/features/pricing/CalculatorForm';
 import { saveEstimate } from '@/lib/estimate-storage';
 import type { CalculatorValues } from '@/lib/validation';
 import { makeUser, renderWithProviders } from './render';
@@ -350,14 +351,120 @@ describe('п. 12: кнопки-переключатели', () => {
     );
   });
 
-  it('длинная подпись переносится, а не раздвигает группу (армянский на 320 px)', () => {
+  it('подпись переносится только между словами, внутри слова никогда', () => {
     const label = ruleBody('  .segmented-option > span');
     expect(label).toContain('min-width: 0');
-    expect(label).toContain('overflow-wrap: anywhere');
-    expect(label).not.toContain('nowrap');
+    expect(label).toContain('overflow-wrap: normal');
+    expect(label).toContain('word-break: normal');
+    expect(label).not.toContain('anywhere');
+    expect(label).not.toMatch(/hyphens: auto/);
   });
 
-  it('на телефоне уже 360 px варианты стоят друг под другом', () => {
-    expect(CSS).toMatch(/@media \(max-width: 359px\) \{\s+\.segmented \{\s+grid-auto-flow: row;/);
+  it('группой столбиком ячейки одной высоты', () => {
+    const column = ruleBody("  .segmented[data-layout='column']");
+    expect(column).toContain('grid-auto-flow: row');
+    expect(column).toContain('grid-auto-rows: 1fr');
+  });
+});
+
+describe('pixel-perfect: соседние блоки одного размера', () => {
+  /** Группа с подписями заданной ширины: `scrollWidth` > `clientWidth` — слово не влезло. */
+  function group(overflow: boolean[]): HTMLElement {
+    const root = document.createElement('div');
+    for (const over of overflow) {
+      const option = document.createElement('label');
+      option.className = 'segmented-option';
+      const span = document.createElement('span');
+      Object.defineProperty(span, 'clientWidth', { value: 100 });
+      Object.defineProperty(span, 'scrollWidth', { value: over ? 120 : 100 });
+      option.append(span);
+      root.append(option);
+    }
+    return root;
+  }
+
+  it('все слова влезают — строкой; хоть одно не влезает — вся группа столбиком', () => {
+    expect(segmentedLayout(group([false, false]))).toBe('row');
+    expect(segmentedLayout(group([false, true]))).toBe('column');
+    expect(segmentedLayout(group([true, false]))).toBe('column');
+  });
+
+  it('замер идёт в строке, а не в прежнем столбике', () => {
+    // В столбике ячейка широкая и слово влезает; в строке — нет. Мерить в
+    // столбике значило бы вернуть группу в строку, где слово выпирает.
+    const root = document.createElement('div');
+    root.dataset.layout = 'column';
+    const option = document.createElement('label');
+    option.className = 'segmented-option';
+    const span = document.createElement('span');
+    Object.defineProperty(span, 'clientWidth', {
+      get: () => (root.dataset.layout === 'column' ? 300 : 100),
+    });
+    Object.defineProperty(span, 'scrollWidth', { value: 120 });
+    option.append(span);
+    root.append(option);
+
+    expect(segmentedLayout(root)).toBe('column');
+  });
+
+  it('калькулятор в одну колонку: групп в паре, которые расходятся по высоте, нет', () => {
+    renderWithProviders(<App />, { route: '/' });
+    const form = document.querySelector('.calculator-form');
+    expect(form?.className).not.toMatch(/grid-cols-2/);
+    for (const child of Array.from(form?.children ?? [])) {
+      expect(child.className).not.toMatch(/col-span/);
+    }
+    for (const fieldset of document.querySelectorAll('.segmented')) {
+      expect(fieldset).toHaveAttribute('data-layout');
+    }
+  });
+
+  it('пакеты сеткой 2 × 2, строки карточек выровнены подсеткой', () => {
+    renderWithProviders(<App />, { route: '/' });
+    const cards = document.querySelectorAll('.package-card');
+    expect(cards).toHaveLength(4);
+    expect(cards[0]!.parentElement!.className).toContain('sm:grid-cols-2');
+    expect(cards[0]!.parentElement!.className).not.toMatch(/lg:grid-cols-4/);
+    const card = ruleBody('  .package-card');
+    expect(card).toContain('grid-row: span 4');
+    expect(card).toContain('grid-template-rows: subgrid');
+    for (const cta of screen.getAllByRole('link', {
+      name: /Посчитать для моей площади|Выбрать этот пакет/,
+    })) {
+      expect(cta.className).toContain('whitespace-nowrap');
+    }
+    expect(ruleBody('  .package-title')).toContain('overflow-wrap: normal');
+  });
+
+  it('в шапке все элементы ряда одной высоты 48 px', () => {
+    renderWithProviders(<App />, { route: '/' });
+    const banner = screen.getByRole('banner');
+    expect(within(banner).getByRole('button', { name: 'Меню' }).className).toContain(
+      'min-h-[48px]',
+    );
+    expect(within(banner).getAllByAltText('RenovateAM')[0]!.closest('a')!.className).toContain(
+      'min-h-[48px]',
+    );
+    // 44 у кнопок языка + 1 px отступа и 1 px рамки с каждой стороны.
+    expect(ruleBody('  .language-switcher')).toContain('padding: 1px');
+  });
+
+  it('страница расчёта: заголовок над колонками, колонки с одной линии', async () => {
+    storeEstimate();
+    renderWithProviders(<App />, { route: '/estimate' });
+    const title = await screen.findByRole('heading', { level: 1 }, { timeout: 3000 });
+    await screen.findByText(/Расчёт действует до/, {}, { timeout: 3000 });
+    const aside = document.querySelector('aside')!;
+    expect(aside.className).not.toMatch(/pt-/);
+    expect(title.parentElement!.contains(aside)).toBe(true);
+    expect(aside.parentElement!.contains(title)).toBe(false);
+  });
+
+  it('строка данных: значение уходит на свою строку, а не рвётся', async () => {
+    storeEstimate();
+    renderWithProviders(<App />, { route: '/estimate' });
+    const label = await screen.findByText('Площадь', { selector: 'dt' }, { timeout: 3000 });
+    expect(label.className).toContain('whitespace-nowrap');
+    expect(label.parentElement!.className).toContain('flex-wrap');
   });
 });

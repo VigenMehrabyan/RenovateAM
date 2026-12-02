@@ -67,7 +67,7 @@ export function ForgotPasswordPage(): JSX.Element {
         <p className="mt-5 text-sm text-ink-600">
           <Link
             to="/login"
-            className="touch-target inline-flex items-center text-accent-500 underline underline-offset-4"
+            className="touch-target inline-flex min-w-[44px] items-center justify-center text-accent-500 underline underline-offset-4"
           >
             {t('auth.forgot.backToLogin')}
           </Link>
@@ -107,7 +107,7 @@ export function ForgotPasswordPage(): JSX.Element {
       <p className="mt-5 text-sm text-ink-600">
         <Link
           to="/login"
-          className="touch-target inline-flex items-center text-accent-500 underline underline-offset-4"
+          className="touch-target inline-flex min-w-[44px] items-center justify-center text-accent-500 underline underline-offset-4"
         >
           {t('auth.forgot.backToLogin')}
         </Link>

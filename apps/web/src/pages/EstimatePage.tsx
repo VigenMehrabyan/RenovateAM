@@ -72,29 +72,33 @@ export function EstimatePage(): JSX.Element {
   validUntil.setDate(validUntil.getDate() + validityDays);
 
   return (
-    <Page className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
-      <div>
-        <PageTitle>{t('result.title')}</PageTitle>
+    <Page>
+      <PageTitle>{t('result.title')}</PageTitle>
+      {/* Заголовок над обеими колонками: левая колонка и карточка параметров
+          начинаются с одной линии на любом языке (раньше карточку ставили
+          отступом «на глаз», и в hy она съезжала на 8 px). */}
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+        <div className="[&>*:first-child]:mt-0">
+          {result.needsManualReview ? (
+            <ManualReviewPanel />
+          ) : (
+            <>
+              {isFallback ? (
+                <Alert tone="warning" className="mt-5">
+                  {t('result.fallbackNote')}
+                </Alert>
+              ) : null}
+              <AutomaticPanel result={result} validUntil={validUntil} locale={i18n.language} />
+              {/* Состав пакета показываем только там, где он и применяется. */}
+              <PackageContents scope={stored.input.workScope} />
+            </>
+          )}
+        </div>
 
-        {result.needsManualReview ? (
-          <ManualReviewPanel />
-        ) : (
-          <>
-            {isFallback ? (
-              <Alert tone="warning" className="mt-5">
-                {t('result.fallbackNote')}
-              </Alert>
-            ) : null}
-            <AutomaticPanel result={result} validUntil={validUntil} locale={i18n.language} />
-            {/* Состав пакета показываем только там, где он и применяется. */}
-            <PackageContents scope={stored.input.workScope} />
-          </>
-        )}
+        <aside>
+          <ParametersCard input={stored.input} result={result} />
+        </aside>
       </div>
-
-      <aside className="lg:pt-16">
-        <ParametersCard input={stored.input} result={result} />
-      </aside>
     </Page>
   );
 }
@@ -135,7 +139,9 @@ function AutomaticPanel({
       <p className="mt-3 border-t border-ink-200 pt-3 text-sm font-medium text-ink-700">
         {t('result.disclaimer')}
       </p>
-      <div className="mt-5 flex flex-wrap gap-3">
+      {/* До 640 px кнопки друг под другом во всю ширину панели: разной
+          ширины они смотрелись случайно. Дальше в ряд. */}
+      <div className="mt-5 grid gap-3 sm:flex sm:flex-wrap">
         <RequestCta />
         <ButtonLink to="/" variant="secondary">
           {t('result.recalculate')}
@@ -166,7 +172,9 @@ function ManualReviewPanel(): JSX.Element {
           </li>
         ))}
       </ul>
-      <div className="mt-5 flex flex-wrap gap-3">
+      {/* До 640 px кнопки друг под другом во всю ширину панели: разной
+          ширины они смотрелись случайно. Дальше в ряд. */}
+      <div className="mt-5 grid gap-3 sm:flex sm:flex-wrap">
         <RequestCta />
         <ButtonLink to="/" variant="secondary">
           {t('result.recalculate')}

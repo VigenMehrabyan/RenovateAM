@@ -103,7 +103,7 @@ export function LoginPage(): JSX.Element {
         {t('auth.login.noAccount')}{' '}
         <Link
           to="/register"
-          className="touch-target inline-flex items-center text-accent-500 underline underline-offset-4"
+          className="touch-target inline-flex min-w-[44px] items-center justify-center text-accent-500 underline underline-offset-4"
         >
           {t('auth.login.registerLink')}
         </Link>

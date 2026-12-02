@@ -60,7 +60,7 @@ function Hero(): JSX.Element {
 
   return (
     <section className="hero on-dark text-ink-50">
-      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-8 sm:py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-x-14 lg:py-16">
+      <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-8 sm:py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-x-14 lg:py-10">
         <div className="hero-copy">
           <h1 className="display hero-title text-ink-50">{t('landing.title')}</h1>
 
@@ -76,7 +76,7 @@ function Hero(): JSX.Element {
 
         {/* Светлая стеклянная карточка отделяет расчёт от тёмного фона. */}
         <div className="min-w-0">
-          <div id="calculator" className="calculator-glass p-5 text-ink-800 sm:p-7">
+          <div id="calculator" className="calculator-glass p-4 text-ink-800 sm:p-7">
             <div className="flex items-center justify-between gap-3">
               <h2 className="display text-3xl">{t('calculator.title')}</h2>
               <span className="icon-tile">
@@ -196,7 +196,11 @@ function Packages({ rates }: { rates: RateSet }): JSX.Element {
 
         <p className="mt-4 max-w-prose text-sm text-ink-600">{t('landing.packagesLead')}</p>
 
-        <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* 2 × 2 от 640 px (решение заказчика): в четыре колонки кнопка
+            «Посчитать для моей площади» переносилась, и кнопки в ряду были
+            разной высоты. Строки карточек выровнены подсеткой: название,
+            цена, описание и кнопка соседних карточек стоят на одной линии. */}
+        <div className="mt-8 grid gap-x-5 gap-y-5 sm:grid-cols-2">
           {PACKAGE_SCOPES.map((scope) => (
             <PackageCard key={scope} scope={scope} rate={ratePerSqm(scope, rates)} />
           ))}
@@ -217,19 +221,19 @@ function PackageCard({ scope, rate }: { scope: WorkScope; rate: number }): JSX.E
   return (
     // Цена — сразу под названием, а внизу действие: раньше между описанием и
     // ценой зияла пустота, а сделать с карточкой было нечего (п. 11).
-    <div ref={seenRef} className="lift-card flex flex-col p-6">
-      <h3 className="display text-2xl">{t(`calculator.workScopeOptions.${scope}`)}</h3>
+    <div ref={seenRef} className="package-card lift-card p-5 sm:p-6">
+      <h3 className="display package-title">{t(`calculator.workScopeOptions.${scope}`)}</h3>
       <p className="mt-2">
         <span className="tnum text-2xl font-semibold text-ink-900">
           {formatNumber(shown)} {t('common.amdSuffix')}
         </span>{' '}
         <span className="text-sm text-ink-500">{t('landing.baseRateUnit')}</span>
       </p>
-      <p className="mt-3 flex-1 text-sm text-ink-600">{t(`landing.packages.${scope}`)}</p>
+      <p className="mt-3 text-sm text-ink-600">{t(`landing.packages.${scope}`)}</p>
       <ButtonLink
         to={`/?workScope=${scope}#calculator`}
         variant="secondary"
-        className="mt-5 w-full"
+        className="mt-5 w-full self-end whitespace-nowrap"
       >
         {t('landing.packageCta')}
       </ButtonLink>
@@ -246,19 +250,24 @@ function DesignerCard(): JSX.Element {
   const { t } = useTranslation();
 
   return (
-    <div className="designer-card on-dark flex flex-col bg-ink-900 p-6 text-ink-50">
-      <h3 className="display text-2xl text-ink-50">{t('landing.designerCard.title')}</h3>
-      <p className="mt-2 flex-1 text-sm text-ink-200/90">{t('landing.designerCard.text')}</p>
-      <div className="mt-5 border-t border-ink-700 pt-4">
-        <p className="text-sm text-ink-200/90">{t('landing.designerCard.noPrice')}</p>
-        <ButtonLink
-          to="/?finishPackage=DESIGNER#calculator"
-          variant="onDark"
-          className="mt-4 w-full"
-        >
-          {t('landing.designerCard.cta')}
-        </ButtonLink>
+    // Рамка того же 1 px, что у светлых карточек: иначе содержимое тёмной
+    // карточки на 2 px шире, и кнопки в ряду не совпадали по ширине.
+    <div className="package-card designer-card on-dark border border-ink-900 bg-ink-900 p-5 text-ink-50 sm:p-6">
+      <h3 className="display package-title text-ink-50">{t('landing.designerCard.title')}</h3>
+      {/* Описание и оговорка занимают строки цены и описания соседней
+          карточки; в строке кнопок только кнопка. Так кнопки в ряду
+          совпадают, а над кнопкой «Под ключ» нет пустоты. */}
+      <div className="row-span-2 mt-2 text-sm text-ink-200/90">
+        <p>{t('landing.designerCard.text')}</p>
+        <p className="mt-3 border-t border-ink-700 pt-3">{t('landing.designerCard.noPrice')}</p>
       </div>
+      <ButtonLink
+        to="/?finishPackage=DESIGNER#calculator"
+        variant="onDark"
+        className="mt-5 w-full self-end whitespace-nowrap"
+      >
+        {t('landing.designerCard.cta')}
+      </ButtonLink>
     </div>
   );
 }
