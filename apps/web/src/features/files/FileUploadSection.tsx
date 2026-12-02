@@ -178,7 +178,13 @@ export function FileUploadSection({
           if (!disabled) accept(event.dataTransfer.files);
         }}
       >
-        <p className="text-sm text-ink-600">{t('request.files.dropzone')}</p>
+        {/* На телефоне перетаскивать нечего: план там фотографируют. Список
+            форматов камеры у браузера свой, поэтому `capture` не ставится:
+            телефон сам предложит камеру или файлы (п. 4). */}
+        <p className="only-fine-pointer text-sm text-ink-600">{t('request.files.dropzone')}</p>
+        <p className="only-coarse-pointer text-sm text-ink-600">
+          {t('request.files.dropzoneTouch')}
+        </p>
         <input
           ref={inputRef}
           id={inputId}
@@ -228,49 +234,50 @@ export function FileUploadSection({
         </Alert>
       ) : null}
 
-      <ul className="mt-3 divide-y divide-ink-200 border-y border-ink-200">
-        {items.length === 0 ? (
-          <li className="py-2 text-sm text-ink-500">{t('request.files.empty')}</li>
-        ) : null}
-        {items.map((item) => (
-          <li key={item.localId} className="flex items-center gap-3 py-2">
-            <div className="min-w-0 flex-1">
-              <p className="user-text text-sm text-ink-800">{item.name}</p>
-              <p className="tnum text-xs text-ink-500">
-                {formatFileSize(item.size)} ·{' '}
-                {item.status === 'done'
-                  ? t('request.files.uploaded')
-                  : item.status === 'error'
-                    ? t('request.files.failed')
-                    : `${t('request.files.uploading')} ${Math.round(item.progress * 100)}%`}
-              </p>
-              {item.status === 'uploading' ? (
-                <div
-                  className="mt-1 h-1 w-full rounded bg-ink-100"
-                  role="progressbar"
-                  aria-valuenow={Math.round(item.progress * 100)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={item.name}
-                >
+      {/* Пустой список не показывается: «Файлов пока нет» повторяло то, что
+          и так говорит поле выбора над ним. */}
+      {items.length === 0 ? null : (
+        <ul className="mt-3 divide-y divide-ink-200 border-y border-ink-200">
+          {items.map((item) => (
+            <li key={item.localId} className="flex items-center gap-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="user-text text-sm text-ink-800">{item.name}</p>
+                <p className="tnum text-xs text-ink-500">
+                  {formatFileSize(item.size)},{' '}
+                  {item.status === 'done'
+                    ? t('request.files.uploaded')
+                    : item.status === 'error'
+                      ? t('request.files.failed')
+                      : `${t('request.files.uploading')} ${Math.round(item.progress * 100)}%`}
+                </p>
+                {item.status === 'uploading' ? (
                   <div
-                    className="h-1 rounded bg-accent-500"
-                    style={{ width: `${Math.round(item.progress * 100)}%` }}
-                  />
-                </div>
-              ) : null}
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              aria-label={t('request.files.removeFile', { name: item.name })}
-              onClick={() => remove(item)}
-            >
-              {t('common.remove')}
-            </Button>
-          </li>
-        ))}
-      </ul>
+                    className="mt-1 h-1 w-full rounded bg-ink-100"
+                    role="progressbar"
+                    aria-valuenow={Math.round(item.progress * 100)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={item.name}
+                  >
+                    <div
+                      className="h-1 rounded bg-accent-500"
+                      style={{ width: `${Math.round(item.progress * 100)}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label={t('request.files.removeFile', { name: item.name })}
+                onClick={() => remove(item)}
+              >
+                {t('common.remove')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

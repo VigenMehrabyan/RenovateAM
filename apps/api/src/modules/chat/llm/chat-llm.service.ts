@@ -14,6 +14,7 @@ import {
   runEstimateTool,
 } from './estimate-tool';
 import { mentionsMoney, rejectReason } from './guard';
+import { plainPunctuation } from './punctuation';
 import { buildRequest, type ChatFact } from './prompt';
 import {
   CHAT_LLM_PROVIDER,
@@ -200,7 +201,7 @@ export class ChatLlmService {
       if (manualReview && mentionsMoney(text)) {
         return this.fallback('designer_amount');
       }
-      return { status: 'ANSWER', text, usedEstimate };
+      return { status: 'ANSWER', text: plainPunctuation(text), usedEstimate };
     }
   }
 

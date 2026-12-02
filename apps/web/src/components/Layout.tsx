@@ -7,13 +7,17 @@ import { isPublicChatPath } from '@/features/chat/public-pages';
 import { ErrorBoundary } from './ErrorBoundary';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { FooterLogo, HeaderLogo } from './brand';
-import { Button } from './ui';
+import { Button, buttonClass } from './ui';
+import { usePageTitle } from './page-title';
 
 const NAV_LINK =
   'touch-target inline-flex items-center whitespace-nowrap px-2 text-sm text-ink-600 ' +
   'hover:text-accent-500 aria-[current=page]:text-accent-500 aria-[current=page]:font-medium';
 
-const FOOTER_LINK = 'inline-flex py-1 text-sm text-ink-200/85 hover:text-white';
+// Высота 44 px: ссылки подвала были 28 px и мимо них промахивались пальцем
+// (п. 2 дизайн-ревью).
+const FOOTER_LINK =
+  'touch-target inline-flex min-w-[44px] items-center text-sm text-ink-200/85 hover:text-white';
 
 export function Layout(): JSX.Element {
   const { t } = useTranslation();
@@ -22,6 +26,7 @@ export function Layout(): JSX.Element {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  usePageTitle(location.pathname);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -53,9 +58,6 @@ export function Layout(): JSX.Element {
 
   const links = (
     <>
-      <NavLink to="/" className={NAV_LINK} end onClick={() => setMenuOpen(false)}>
-        {t('nav.calculator')}
-      </NavLink>
       {user ? (
         <NavLink to="/cabinet" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
           {t('nav.cabinet')}
@@ -94,7 +96,7 @@ export function Layout(): JSX.Element {
               Без этого во flex-строке на 768–960 px он ужимался по ширине при
               неизменной высоте — на 768 px надпись сплющивало до 92 px
               (вместо 223 px) и она переставала читаться. */}
-          <Link to="/" className="touch-target flex shrink-0 items-center py-1">
+          <Link to="/" className="touch-target flex min-w-[44px] shrink-0 items-center py-1">
             <HeaderLogo />
           </Link>
 
@@ -108,6 +110,24 @@ export function Layout(): JSX.Element {
 
           <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-2">
             <LanguageSwitcher className="hidden sm:flex" />
+            {/* Главное действие сайта видно всегда, на любой странице (п. 13).
+                Якорь на калькулятор героя — обычная ссылка: с другой страницы
+                она ведёт на главную и прокручивает к расчёту. */}
+            {isStaff(user) ? null : (
+              <Link
+                to="/#calculator"
+                className={buttonClass('primary', 'whitespace-nowrap px-4')}
+                onClick={() => {
+                  // Уже на главной с тем же якорем: адрес не меняется, и
+                  // прокрутку по смене адреса ждать бесполезно.
+                  if (location.pathname === '/') {
+                    document.getElementById('calculator')?.scrollIntoView({ block: 'start' });
+                  }
+                }}
+              >
+                {t('nav.calculate')}
+              </Link>
+            )}
             {user ? (
               <Button
                 variant="secondary"
@@ -181,7 +201,7 @@ function Footer(): JSX.Element {
 
   return (
     <footer className="on-dark bg-ink-900 text-ink-100">
-      <div className="mx-auto w-full max-w-6xl px-4 py-12">
+      <div className="site-footer-inner mx-auto w-full max-w-6xl px-4 py-12">
         <div className="grid gap-10 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
           <div>
             <FooterLogo />

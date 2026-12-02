@@ -152,7 +152,7 @@ describe('карточка заявки в кабинете', () => {
     expect(await screen.findByText(/5 000 000/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Скачать смету (PDF)' })).toBeInTheDocument();
     expect(screen.queryByText('Смета ещё не загружена.')).not.toBeInTheDocument();
-    expect(screen.getByText('Новая → Смета готова')).toBeInTheDocument();
+    expect(screen.getByText('Новая, затем Смета готова')).toBeInTheDocument();
   });
 
   /**

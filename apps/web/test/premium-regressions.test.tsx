@@ -11,7 +11,7 @@ import {
 } from '@/lib/estimate-storage';
 import type { CalculatorValues } from '@/lib/validation';
 import type { RequestResponse } from '@/lib/api-types';
-import { makeUser, renderWithProviders } from './render';
+import { makeUser, renderWithProviders, radioOf } from './render';
 
 const input: CalculatorValues = {
   areaSqm: 125,
@@ -34,29 +34,30 @@ describe('estimate and request regressions', () => {
     saveEstimate(stored);
     renderWithProviders(<App />);
     expect(screen.getByLabelText(/Площадь/)).toHaveValue(125);
-    expect(screen.getByLabelText('Тип объекта')).toHaveValue('HOUSE');
+    expect(radioOf('Тип объекта', 'HOUSE')).toBeChecked();
     expect(screen.getByLabelText('Объём работ')).toHaveValue('ROUGH');
-    expect(screen.getByLabelText('Пакет отделки')).toHaveValue('STANDARD');
-    expect(screen.getByLabelText('Состояние объекта')).toHaveValue('SECONDARY_WITH_DEMOLITION');
-    expect(screen.getByLabelText('Высота потолков')).toHaveValue('FROM_3M');
+    expect(radioOf('Пакет отделки', 'STANDARD')).toBeChecked();
+    expect(radioOf('Состояние объекта', 'SECONDARY_WITH_DEMOLITION')).toBeChecked();
+    expect(radioOf('Высота потолков', 'FROM_3M')).toBeChecked();
   });
 
   it('designer CTA overrides the old standard package without losing area', async () => {
     saveEstimate(stored);
     renderWithProviders(<App />, { route: '/?finishPackage=DESIGNER#calculator' });
-    expect(await screen.findByLabelText('Пакет отделки')).toHaveValue('DESIGNER');
+    await screen.findByRole('group', { name: 'Пакет отделки' });
+    expect(radioOf('Пакет отделки', 'DESIGNER')).toBeChecked();
     expect(screen.getByLabelText(/Площадь/)).toHaveValue(125);
   });
 
   it('reapplies the designer CTA after a manual change on the same URL', async () => {
     saveEstimate(stored);
     renderWithProviders(<App />, { route: '/?finishPackage=DESIGNER#calculator' });
-    const packageSelect = screen.getByLabelText('Пакет отделки');
-    await userEvent.selectOptions(packageSelect, 'STANDARD');
+    await userEvent.click(radioOf('Пакет отделки', 'STANDARD'));
+    expect(radioOf('Пакет отделки', 'STANDARD')).toBeChecked();
     const link = document.querySelector('a[href="/?finishPackage=DESIGNER#calculator"]');
     expect(link).not.toBeNull();
     await userEvent.click(link as HTMLAnchorElement);
-    expect(packageSelect).toHaveValue('DESIGNER');
+    expect(radioOf('Пакет отделки', 'DESIGNER')).toBeChecked();
     expect(screen.getByLabelText('Объём работ')).toHaveValue('ROUGH');
     expect(screen.getByLabelText(/Площадь/)).toHaveValue(125);
   });

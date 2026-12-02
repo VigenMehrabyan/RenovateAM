@@ -32,9 +32,9 @@ describe('форматирование дат', () => {
   });
 
   it('не падает на отсутствующей или битой дате', () => {
-    expect(formatDate(undefined, 'ru')).toBe('—');
-    expect(formatDate(null, 'ru')).toBe('—');
-    expect(formatDateTime('не дата', 'ru')).toBe('—');
+    expect(formatDate(undefined, 'ru')).toBe('-');
+    expect(formatDate(null, 'ru')).toBe('-');
+    expect(formatDateTime('не дата', 'ru')).toBe('-');
   });
 
   it('keeps Armenian date and time labels regardless of browser ICU support', () => {

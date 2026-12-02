@@ -153,7 +153,7 @@ export function NewRequestPage(): JSX.Element {
               maxLength={500}
               value={address}
               aria-invalid={Boolean(addressError)}
-              aria-describedby={addressError ? 'address-error' : 'address-hint'}
+              aria-describedby={addressError ? 'address-hint address-error' : 'address-hint'}
               onChange={(event) => {
                 setAddressTouched(true);
                 setAddress(event.target.value);
@@ -209,7 +209,7 @@ export function NewRequestPage(): JSX.Element {
         {verified ? (
           <Button
             type="button"
-            className="mt-6"
+            className="mt-6 w-full sm:w-auto"
             disabled={submitting || uploading}
             onClick={() => void submit()}
           >
@@ -218,7 +218,9 @@ export function NewRequestPage(): JSX.Element {
         ) : null}
       </div>
 
-      <aside>
+      {/* На телефоне расчёт идёт первым, до формы: клиент видит, что именно
+          уходит сметчику, ещё до кнопки отправки, а не после неё (п. 3). */}
+      <aside className="order-first lg:order-none">
         <div className="surface p-5">
           <h2 className="eyebrow">{t('request.new.estimateTitle')}</h2>
           {stored ? (

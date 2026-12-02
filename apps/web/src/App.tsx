@@ -25,7 +25,10 @@ function NotFoundPage(): JSX.Element {
     <Page width="prose">
       <PageTitle>{t('notFound.title')}</PageTitle>
       <p className="mt-3 text-ink-600">{t('notFound.text')}</p>
-      <Link to="/" className="mt-4 inline-block text-accent-500 underline underline-offset-4">
+      <Link
+        to="/"
+        className="touch-target mt-4 inline-flex items-center text-accent-500 underline underline-offset-4"
+      >
         {t('notFound.home')}
       </Link>
     </Page>

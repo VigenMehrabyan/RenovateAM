@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Locale } from '@db/enums';
 import { renderTemplate } from './templates';
 import type { NotificationEvent } from './public';
@@ -265,3 +267,21 @@ const IGNORE: Record<Locale, string> = {
   HY: 'պարզապես անտեսեք այն',
   EN: 'simply ignore it',
 };
+
+describe('письма без «нейросетевых» знаков', () => {
+  /**
+   * Решение заказчика (декабрь 2026): ни тире, ни многоточия одним знаком,
+   * ни точки посередине, ни стрелок, ни «лапок» в том, что видит клиент.
+   * Проверяется исходник шаблонов без комментариев: туда попадает каждая
+   * строка каждого письма на всех трёх языках.
+   */
+  it('ни в темах, ни в текстах писем, ни в макете', () => {
+    for (const file of ['templates.ts', 'email-layout.ts']) {
+      const code = readFileSync(join(__dirname, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      const lines = code.split('\n').filter((line) => /[—–…·→“”]/.test(line));
+      expect(lines, file).toEqual([]);
+    }
+  });
+});

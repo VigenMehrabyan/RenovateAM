@@ -154,7 +154,7 @@ function RequestRow({
         </dl>
 
         <p className="tnum mt-2 text-xs text-ink-500">
-          {t('cabinet.createdAt')}: {formatDate(request.createdAt, locale)} ·{' '}
+          {t('cabinet.createdAt')}: {formatDate(request.createdAt, locale)},{' '}
           {t('cabinet.updatedAt')}: {formatDate(request.updatedAt, locale)}
         </p>
       </Link>

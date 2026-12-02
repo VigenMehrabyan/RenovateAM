@@ -128,7 +128,7 @@ export function AdminRequestPage(): JSX.Element {
                     // «от — до» обязана переноситься: иначе на 320 px строка
                     // уезжает за правый край карточки.
                     <span className="tnum">
-                      <Money value={data.estimate.amountMin} /> —{' '}
+                      <Money value={data.estimate.amountMin} /> -{' '}
                       <Money value={data.estimate.amountMax} />
                     </span>
                   ) : (
@@ -222,7 +222,7 @@ export function AdminRequestPage(): JSX.Element {
                 </p>
                 <p className="tnum text-xs text-ink-500">
                   {formatDateTime(entry.createdAt, i18n.language)}
-                  {entry.actorName ? ` · ${entry.actorName}` : ''}
+                  {entry.actorName ? `, ${entry.actorName}` : ''}
                 </p>
                 {entry.comment ? (
                   <p className="user-text mt-1 text-xs text-ink-600">{entry.comment}</p>
@@ -419,7 +419,7 @@ function StatusChange({ request }: { request: RequestResponse }): JSX.Element {
             {available.map((status) => (
               <option key={status} value={status} disabled={needsQuote(status)}>
                 {needsQuote(status)
-                  ? `${t(`request.status.${status}`)} — ${t('admin.request.quoteMissing')}`
+                  ? `${t(`request.status.${status}`)}: ${t('admin.request.quoteMissing')}`
                   : t(`request.status.${status}`)}
               </option>
             ))}

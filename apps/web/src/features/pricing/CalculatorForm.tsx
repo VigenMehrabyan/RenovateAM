@@ -5,6 +5,7 @@
  */
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect } from 'react';
+import type { UseFormRegisterReturn } from 'react-hook-form';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -53,9 +54,22 @@ export function CalculatorForm(): JSX.Element {
 
   const finishPackage = watch('finishPackage');
   const requestedPackage = searchParams.get('finishPackage');
+  const requestedScope = searchParams.get('workScope');
   useEffect(() => {
     if (requestedPackage === 'DESIGNER') setValue('finishPackage', 'DESIGNER');
   }, [requestedPackage, location.key, setValue]);
+  // «Посчитать для моей площади» в карточке пакета: объём работ уже выбран,
+  // остаётся площадь — фокус сразу в её поле.
+  useEffect(() => {
+    const scope = WORK_SCOPES.find((value) => value === requestedScope);
+    if (!scope) return;
+    setValue('workScope', scope);
+    setValue('finishPackage', 'STANDARD');
+    // Повторный выбор пакета на той же странице якорь не меняет, и
+    // раскладка прокрутку не сделает: прокручиваем к расчёту сами.
+    document.getElementById('calculator')?.scrollIntoView({ block: 'start' });
+    document.getElementById('areaSqm')?.focus({ preventScroll: true });
+  }, [requestedScope, location.key, setValue]);
 
   const onSubmit = handleSubmit((values) => {
     const token = nextEstimateToken();
@@ -105,17 +119,30 @@ export function CalculatorForm(): JSX.Element {
         />
       </Field>
 
-      <Field id="objectType" label={t('calculator.objectType')}>
-        <Select id="objectType" {...register('objectType')}>
-          {OBJECT_TYPES.map((value) => (
-            <option key={value} value={value}>
-              {t(`calculator.objectTypeOptions.${value}`)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {/* Рядом стоят только короткие варианты (квартира/дом, до/от 3 м):
+          длинные («Стандартный», «Вторичка с демонтажом») в половине
+          колонки рвались посреди слова, поэтому идут во всю ширину. */}
+      <Segmented
+        name="objectType"
+        label={t('calculator.objectType')}
+        options={OBJECT_TYPES.map((value) => ({
+          value,
+          label: t(`calculator.objectTypeOptions.${value}`),
+        }))}
+        field={register('objectType')}
+      />
 
-      <Field id="workScope" label={t('calculator.workScope')}>
+      <Segmented
+        name="ceilingHeight"
+        label={t('calculator.ceilingHeight')}
+        options={CEILINGS.map((value) => ({
+          value,
+          label: t(`calculator.ceilingHeightOptions.${value}`),
+        }))}
+        field={register('ceilingHeight')}
+      />
+
+      <Field id="workScope" label={t('calculator.workScope')} className="sm:col-span-2">
         <Select id="workScope" {...register('workScope')}>
           {WORK_SCOPES.map((value) => (
             <option key={value} value={value}>
@@ -125,48 +152,79 @@ export function CalculatorForm(): JSX.Element {
         </Select>
       </Field>
 
-      <Field
-        id="finishPackage"
+      <Segmented
+        name="finishPackage"
+        className="sm:col-span-2"
         label={t('calculator.finishPackage')}
         hint={finishPackage === 'DESIGNER' ? t('calculator.designerHint') : undefined}
-      >
-        <Select
-          id="finishPackage"
-          aria-describedby={finishPackage === 'DESIGNER' ? 'finishPackage-hint' : undefined}
-          {...register('finishPackage')}
-        >
-          {FINISH_PACKAGES.map((value) => (
-            <option key={value} value={value}>
-              {t(`calculator.finishPackageOptions.${value}`)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+        options={FINISH_PACKAGES.map((value) => ({
+          value,
+          label: t(`calculator.finishPackageOptions.${value}`),
+        }))}
+        field={register('finishPackage')}
+      />
 
-      <Field id="condition" label={t('calculator.condition')}>
-        <Select id="condition" {...register('condition')}>
-          {CONDITIONS.map((value) => (
-            <option key={value} value={value}>
-              {t(`calculator.conditionOptions.${value}`)}
-            </option>
-          ))}
-        </Select>
-      </Field>
-
-      <Field id="ceilingHeight" label={t('calculator.ceilingHeight')} className="sm:col-span-2">
-        <Select id="ceilingHeight" {...register('ceilingHeight')}>
-          {CEILINGS.map((value) => (
-            <option key={value} value={value}>
-              {t(`calculator.ceilingHeightOptions.${value}`)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <Segmented
+        name="condition"
+        className="sm:col-span-2"
+        label={t('calculator.condition')}
+        options={CONDITIONS.map((value) => ({
+          value,
+          label: t(`calculator.conditionOptions.${value}`),
+        }))}
+        field={register('condition')}
+      />
 
       <Button type="submit" className="mt-1 w-full sm:col-span-2" disabled={isSubmitting}>
         {t('calculator.submit')}
         <Icon name="arrow" />
       </Button>
     </form>
+  );
+}
+
+/**
+ * Выбор из двух вариантов кнопками-переключателями (п. 12 дизайн-ревью).
+ *
+ * Под капотом — обычные радиокнопки в `fieldset` с `legend`: группа
+ * называется программой чтения экрана, стрелки переключают вариант, а
+ * react-hook-form регистрирует их как любое поле.
+ */
+function Segmented({
+  name,
+  label,
+  hint,
+  options,
+  field,
+  className = '',
+}: {
+  name: string;
+  className?: string;
+  label: string;
+  hint?: string | undefined;
+  options: Array<{ value: string; label: string }>;
+  field: UseFormRegisterReturn;
+}): JSX.Element {
+  const hintId = `${name}-hint`;
+  return (
+    <fieldset
+      className={`segmented-field ${className}`}
+      aria-describedby={hint ? hintId : undefined}
+    >
+      <legend className="field-label">{label}</legend>
+      <div className="segmented">
+        {options.map((option) => (
+          <label key={option.value} className="segmented-option">
+            <input type="radio" className="sr-only" value={option.value} {...field} />
+            <span>{option.label}</span>
+          </label>
+        ))}
+      </div>
+      {hint ? (
+        <p className="mt-1 text-sm text-ink-500" id={hintId}>
+          {hint}
+        </p>
+      ) : null}
+    </fieldset>
   );
 }

@@ -126,6 +126,19 @@ describe('ответ моделью с калькулятором', () => {
     expect(reasons()).toEqual([]);
   });
 
+  it('посетитель видит ответ без длинного тире и многоточия одним знаком', async () => {
+    provider
+      .then(callsEstimate({ areaSqm: 50 }))
+      .then(text('Ориентир — от 2 550 000 до 3 450 000 драм… Смета за 1–2 рабочих дня.'));
+
+    const outcome = await ask('примерно 50 квадратов');
+
+    expect(outcome).toMatchObject({
+      status: 'ANSWER',
+      text: 'Ориентир - от 2 550 000 до 3 450 000 драм... Смета за 1-2 рабочих дня.',
+    });
+  });
+
   it('ответ модели возвращается ей целиком, с блоком thinking, а результат — с её id вызова', async () => {
     const first = callsEstimate({ areaSqm: 50 }, 'toolu_abc');
     provider.then(first).then(text('От 2 550 000 до 3 450 000 драм.'));

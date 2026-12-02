@@ -72,7 +72,7 @@ function toDate(value: string | Date | null | undefined): Date | null {
 /** Дата в локальном формате выбранного языка. */
 export function formatDate(value: string | Date | null | undefined, locale: string): string {
   const date = toDate(value);
-  if (!date) return '—';
+  if (!date) return '-';
   if (locale.slice(0, 2).toLowerCase() === 'hy') return armenianDate(date);
   return new Intl.DateTimeFormat(dateLocales(locale), { dateStyle: 'medium' }).format(date);
 }
@@ -80,7 +80,7 @@ export function formatDate(value: string | Date | null | undefined, locale: stri
 /** Дата и время — для журналов статусов. */
 export function formatDateTime(value: string | Date | null | undefined, locale: string): string {
   const date = toDate(value);
-  if (!date) return '—';
+  if (!date) return '-';
   if (locale.slice(0, 2).toLowerCase() === 'hy') {
     return `${armenianDate(date)}, ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
   }

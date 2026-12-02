@@ -59,6 +59,73 @@ function LauncherGlyph(): JSX.Element {
   );
 }
 
+/**
+ * Заполняет ли посетитель поле формы на странице.
+ *
+ * Пока фокус в поле ввода, списке или радиокнопке вне чата, плавающая
+ * кнопка уходит: на телефоне она закрывала стрелку списка, глаз пароля и
+ * значения расчёта (п. 1 дизайн-ревью). Фокус на самой кнопке (Tab из
+ * поля) возвращает её на место.
+ */
+function useFillingForm(): boolean {
+  const [filling, setFilling] = useState(false);
+  useEffect(() => {
+    const update = (): void => {
+      const active = document.activeElement;
+      setFilling(
+        active instanceof HTMLElement &&
+          active.matches('input, select, textarea') &&
+          active.closest(`#${PANEL_ID}`) === null,
+      );
+    };
+    // После `focusout` новый элемент ещё не в фокусе: проверяем на следующем
+    // тике, когда `activeElement` уже указывает туда, куда ушёл фокус.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deferred = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(update, 0);
+    };
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', deferred);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', deferred);
+    };
+  }, []);
+  return filling;
+}
+
+/** Ширина телефона: там кнопка закрывает текст при прокрутке. */
+const PHONE_QUERY = '(max-width: 639px)';
+
+/**
+ * Листает ли посетитель страницу вниз на телефоне.
+ *
+ * На узком экране плавающая кнопка неизбежно накрывает строку текста, мимо
+ * которой проезжает. Пока посетитель читает вниз, кнопка уходит; стоит
+ * потянуть страницу вверх — возвращается (п. 1 дизайн-ревью). На
+ * компьютере кнопка стоит в поле справа от колонки текста и не прячется.
+ */
+function useScrollingDownOnPhone(): boolean {
+  const [down, setDown] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const phone = window.matchMedia(PHONE_QUERY);
+    let last = window.scrollY;
+    const onScroll = (): void => {
+      const y = window.scrollY;
+      // Порог в 8 px: дрожание пальца и инерция не мигают кнопкой.
+      if (Math.abs(y - last) < 8) return;
+      setDown(phone.matches && y > last && y > 80);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  return down;
+}
+
 export function ChatWidget(): JSX.Element {
   const { t, i18n } = useTranslation();
   const locale = isLocale(i18n.language) ? i18n.language : 'ru';
@@ -71,6 +138,8 @@ export function ChatWidget(): JSX.Element {
 
   const launcher = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const fillingForm = useFillingForm();
+  const scrollingDown = useScrollingDownOnPhone();
 
   usePanelViewport(panel, open);
 
@@ -134,6 +203,7 @@ export function ChatWidget(): JSX.Element {
         ref={launcher}
         type="button"
         className="chat-launcher"
+        data-hidden={(fillingForm || scrollingDown) && !open ? 'true' : undefined}
         aria-expanded={open}
         aria-controls={PANEL_ID}
         aria-label={t('chat.launcher')}

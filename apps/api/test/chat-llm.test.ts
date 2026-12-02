@@ -250,7 +250,11 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     const sessionId = await startSession();
     const reply = await sendMessage(sessionId, 'примерно 50 квадратов');
 
-    expect(reply.text).toBe(answer);
+    // Длинное тире модели посетитель не видит: на сайте только дефис.
+    expect(reply.text).toBe(
+      'Для квартиры 50 м² под ключ ориентир - от 2 975 000 до 4 025 000 драм. Это примерная ' +
+        'оценка: если у вас дом или вторичка, скажите - пересчитаю точнее.',
+    );
     expect(reply.entryId).toBe('calculate_for_me');
     expect(reply.actions).toEqual(['ESTIMATE', 'REQUEST']);
     expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('MODEL');
@@ -328,7 +332,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
 
   it('ставок в базе нет — посетитель получает ответ, а не 500, и вопрос сохранён', async () => {
     await context.db.query(`UPDATE "rate_versions" SET "is_active" = FALSE`);
-    const answer = 'Сейчас посчитать не получится — нажмите «Позвать человека».';
+    const answer = 'Сейчас посчитать не получится, нажмите «Позвать человека».';
     provider.script(toolCall(ESTIMATE_TOOL_NAME, { areaSqm: 50 }), textResponse(answer));
 
     const sessionId = await startSession();

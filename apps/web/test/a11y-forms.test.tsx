@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { App } from '@/App';
 import { makeUser, renderWithProviders } from './render';
 
@@ -47,15 +47,15 @@ describe('подписи полей', () => {
   it('каждое поле калькулятора связано с подписью', async () => {
     renderWithProviders(<App />, { route: '/' });
 
-    for (const label of [
-      /Площадь/,
-      'Тип объекта',
-      'Объём работ',
-      'Пакет отделки',
-      'Состояние объекта',
-      'Высота потолков',
-    ]) {
+    for (const label of [/Площадь/, 'Объём работ']) {
       expect(await screen.findByLabelText(label)).toBeInTheDocument();
+    }
+    // Выбор из двух вариантов — группа радиокнопок: у группы имя из
+    // `legend`, у каждого варианта своё имя из подписи.
+    for (const group of ['Тип объекта', 'Пакет отделки', 'Состояние объекта', 'Высота потолков']) {
+      const radios = within(screen.getByRole('group', { name: group })).getAllByRole('radio');
+      expect(radios).toHaveLength(2);
+      for (const radio of radios) expect(radio).toHaveAccessibleName();
     }
   });
 });

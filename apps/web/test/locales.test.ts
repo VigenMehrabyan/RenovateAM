@@ -79,3 +79,33 @@ describe('локализация', () => {
     expect(placeholders(en)).toEqual(placeholders(ru));
   });
 });
+
+/**
+ * Знаки, по которым текст узнают как написанный нейросетью: длинное и
+ * среднее тире, многоточие одним знаком, точка посередине, стрелка и
+ * «лапки». Решение заказчика (декабрь 2026): на сайте их нет, вместо них
+ * запятая, двоеточие, точка, дефис и «...».
+ */
+const AI_PUNCTUATION = /[—–…·→“”]/;
+
+function valuesWith(value: unknown, pattern: RegExp, prefix = ''): string[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => valuesWith(item, pattern, `${prefix}[${index}]`));
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, nested]) =>
+      valuesWith(nested, pattern, prefix ? `${prefix}.${key}` : key),
+    );
+  }
+  return typeof value === 'string' && pattern.test(value) ? [`${prefix}: ${value}`] : [];
+}
+
+describe('тексты без «нейросетевых» знаков', () => {
+  it.each([
+    ['ru', ru],
+    ['hy', hy],
+    ['en', en],
+  ])('%s: ни —, ни –, ни …, ни ·, ни →, ни “”', (_locale, dictionary) => {
+    expect(valuesWith(dictionary, AI_PUNCTUATION)).toEqual([]);
+  });
+});

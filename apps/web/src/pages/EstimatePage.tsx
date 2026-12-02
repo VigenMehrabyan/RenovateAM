@@ -2,11 +2,12 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { calculateEstimate, EstimateValidationError } from '@renovateam/pricing-core';
 import type { AutomaticEstimateResult, EstimateResult } from '@renovateam/pricing-core';
+import { Icon } from '@/components/Icon';
 import { Alert, ButtonLink, DataRow, Money, Page, PageTitle, Spinner } from '@/components/ui';
 import { useAuth } from '@/features/auth/auth-context';
 import { useRates } from '@/features/pricing/use-rates';
 import { readEstimate } from '@/lib/estimate-storage';
-import { formatCoefficient, formatDate } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import type { CalculatorValues } from '@/lib/validation';
 
 /**
@@ -127,10 +128,10 @@ function AutomaticPanel({
           <Money value={result.amountMax} className="text-2xl font-semibold sm:text-4xl" />
         </span>
       </p>
+      {/* Срок — одной строкой: раньше он повторялся дважды (п. 16). */}
       <p className="mt-4 text-sm text-ink-600">
         {t('result.validUntil', { date: formatDate(validUntil, locale) })}
       </p>
-      <p className="mt-1 text-sm text-ink-500">{t('result.validityNote')}</p>
       <p className="mt-3 border-t border-ink-200 pt-3 text-sm font-medium text-ink-700">
         {t('result.disclaimer')}
       </p>
@@ -140,6 +141,7 @@ function AutomaticPanel({
           {t('result.recalculate')}
         </ButtonLink>
       </div>
+      <RegistrationNote />
     </section>
   );
 }
@@ -150,18 +152,41 @@ function ManualReviewPanel(): JSX.Element {
 
   return (
     <section className="surface result-panel mt-6 p-5 sm:p-7" aria-live="polite">
-      <p className="eyebrow">{t('result.designer.badge')}</p>
-      <h2 className="display mt-3 text-2xl sm:text-3xl">{t('result.designer.title')}</h2>
+      <h2 className="display text-2xl sm:text-3xl">{t('result.designer.title')}</h2>
       <p className="mt-2 max-w-prose text-sm text-ink-700">{t('result.designer.text')}</p>
-      <p className="mt-2 max-w-prose text-sm text-ink-600">{t('result.designer.noPriceNote')}</p>
+      {/* Что будет дальше и что подготовить, а не почему суммы нет (п. 18). */}
+      <h3 className="mt-5 text-sm font-semibold text-ink-900">
+        {t('result.designer.prepareTitle')}
+      </h3>
+      <ul className="mt-2 grid max-w-prose gap-1 text-sm text-ink-700">
+        {(t('result.designer.prepare', { returnObjects: true }) as string[]).map((item) => (
+          <li key={item} className="flex items-start gap-2">
+            <Icon name="check" />
+            <span>{item}</span>
+          </li>
+        ))}
+      </ul>
       <div className="mt-5 flex flex-wrap gap-3">
         <RequestCta />
         <ButtonLink to="/" variant="secondary">
           {t('result.recalculate')}
         </ButtonLink>
       </div>
+      <RegistrationNote />
     </section>
   );
+}
+
+/**
+ * Гостю — заранее, что перед отправкой будет регистрация: раньше кнопка
+ * «Отправить заявку сметчику» неожиданно приводила на форму регистрации
+ * (п. 17).
+ */
+function RegistrationNote(): JSX.Element | null {
+  const { t } = useTranslation();
+  const { user } = useAuth();
+  if (user) return null;
+  return <p className="mt-3 text-sm text-ink-500">{t('result.registrationNote')}</p>;
 }
 
 function RequestCta(): JSX.Element {
@@ -237,31 +262,57 @@ function ParametersCard({
         />
       </dl>
 
-      {result.needsManualReview ? null : (
-        <>
-          <h3 className="eyebrow mt-6">{t('result.coefficientsTitle')}</h3>
-          <dl className="mt-2">
-            <DataRow
-              label={t('calculator.workScope')}
-              value={<span className="tnum">{formatCoefficient(result.applied.workScope)}</span>}
-            />
-            <DataRow
-              label={t('calculator.objectType')}
-              value={<span className="tnum">{formatCoefficient(result.applied.objectType)}</span>}
-            />
-            <DataRow
-              label={t('calculator.condition')}
-              value={<span className="tnum">{formatCoefficient(result.applied.condition)}</span>}
-            />
-            <DataRow
-              label={t('calculator.ceilingHeight')}
-              value={
-                <span className="tnum">{formatCoefficient(result.applied.ceilingHeight)}</span>
-              }
-            />
-          </dl>
-        </>
-      )}
+      {result.needsManualReview ? null : <PriceFactors input={input} result={result} />}
     </div>
+  );
+}
+
+/**
+ * Что повлияло на цену — вместо служебных «коэффициентов 1.00 × 4» (п. 14).
+ *
+ * Показываются только надбавки, которые клиент может узнать в своих
+ * параметрах: дом, вторичка с демонтажом, высокие потолки. Объём работ уже
+ * виден в параметрах и надбавкой не является. Нет надбавок — нет блока.
+ */
+function PriceFactors({
+  input,
+  result,
+}: {
+  input: CalculatorValues;
+  result: AutomaticEstimateResult;
+}): JSX.Element | null {
+  const { t } = useTranslation();
+  const factors = (
+    [
+      ['objectType', `calculator.objectTypeOptions.${input.objectType}`],
+      ['condition', `calculator.conditionOptions.${input.condition}`],
+      ['ceilingHeight', `calculator.ceilingHeightOptions.${input.ceilingHeight}`],
+    ] as const
+  )
+    .map(([key, label]) => ({
+      label: t(label),
+      percent: Math.round((result.applied[key] - 1) * 100),
+    }))
+    .filter((factor) => factor.percent !== 0);
+  if (factors.length === 0) return null;
+
+  return (
+    <>
+      <h3 className="mt-6 text-sm font-semibold text-ink-900">{t('result.factorsTitle')}</h3>
+      <dl className="mt-2">
+        {factors.map((factor) => (
+          <DataRow
+            key={factor.label}
+            label={factor.label}
+            value={
+              <span className="tnum">
+                {factor.percent > 0 ? '+' : '-'}
+                {Math.abs(factor.percent)} %
+              </span>
+            }
+          />
+        ))}
+      </dl>
+    </>
   );
 }

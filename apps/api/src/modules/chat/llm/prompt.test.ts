@@ -11,7 +11,7 @@ import {
 import { MAX_FILES_PER_REQUEST, MAX_FILE_SIZE } from '../../files/files.service';
 import { MAX_REQUESTS_PER_WINDOW, REQUEST_WINDOW_MS } from '../../requests/requests.service';
 import { CHAT_ENTRIES } from '../knowledge/entries';
-import { SITE_GUIDE } from '../knowledge/site-guide';
+import { OFF_TOPIC_REPLY, SITE_GUIDE } from '../knowledge/site-guide';
 import { CHAT_TOOLS, ESTIMATE_TOOL_NAME, OFF_TOPIC_TOOL_NAME } from './estimate-tool';
 import { MAX_HISTORY, allFacts, buildRequest, buildSystemPrompt } from './prompt';
 
@@ -90,7 +90,7 @@ describe('запрос к модели', () => {
     });
 
     it('называет язык разговора и правило армянской латиницы', () => {
-      expect(buildSystemPrompt([], 'HY')).toContain('Язык этого разговора — армянский');
+      expect(buildSystemPrompt([], 'HY')).toContain('Язык этого разговора: армянский');
       expect(prompt).toContain('армянским письмом');
     });
   });
@@ -175,12 +175,28 @@ describe('справочник сайта совпадает с текстами
   });
 
   it.each([
-    ['срок ответа сметчика', '1–2 рабочих дня', () => ru.landing.heroStatus],
+    ['срок ответа сметчика', '1-2 рабочих дня', () => ru.landing.heroStatus],
     ['смета дизайнерского пакета', '2 рабочих дней', () => ru.result.designer.text],
     ['длина комментария', '2000 символов', () => ru.request.new.commentHint],
     ['правила пароля', 'Не короче 8 символов', () => ru.auth.fields.passwordHint],
   ])('%s', (_label, phrase, screen) => {
     expect(screen()).toContain(phrase);
     expect(SITE_GUIDE.toLowerCase()).toContain(phrase.toLowerCase());
+  });
+});
+
+describe('без «нейросетевых» знаков', () => {
+  // Модель подражает тексту, который видит: если в промпте и справочнике
+  // стоят длинные тире, они появятся и в ответах.
+  const AI_PUNCTUATION = /[—–…·→“”]/;
+
+  it('ни в системном промпте, ни в справочнике сайта, ни во фразе «не по теме»', () => {
+    const prompt = buildSystemPrompt(allFacts(CHAT_ENTRIES, 'RU'), 'RU');
+    expect(prompt.split('\n').filter((line) => AI_PUNCTUATION.test(line))).toEqual([]);
+    expect(Object.values(OFF_TOPIC_REPLY).filter((text) => AI_PUNCTUATION.test(text))).toEqual([]);
+  });
+
+  it('промпт просит не ставить тире и многоточие одним знаком', () => {
+    expect(buildSystemPrompt([], 'RU')).toContain('Не ставь длинное и среднее тире');
   });
 });

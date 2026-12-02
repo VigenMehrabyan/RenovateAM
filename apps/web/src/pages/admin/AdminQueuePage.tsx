@@ -193,7 +193,7 @@ export function AdminQueuePage(): JSX.Element {
                       <td className="px-3 py-2">
                         {item.estimateSummary ? (
                           <span className="tnum whitespace-nowrap">
-                            <Money value={item.estimateSummary.amountMin} /> —{' '}
+                            <Money value={item.estimateSummary.amountMin} /> -{' '}
                             <Money value={item.estimateSummary.amountMax} />
                           </span>
                         ) : (

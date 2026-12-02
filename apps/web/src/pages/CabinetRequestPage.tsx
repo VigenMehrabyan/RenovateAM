@@ -198,7 +198,7 @@ function RequestPanel({
                 label={t('result.rangeLabel')}
                 value={
                   <span className="tnum">
-                    <Money value={request.estimate.amountMin} /> —{' '}
+                    <Money value={request.estimate.amountMin} /> -{' '}
                     <Money value={request.estimate.amountMax} />
                   </span>
                 }

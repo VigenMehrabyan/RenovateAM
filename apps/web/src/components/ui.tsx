@@ -142,14 +142,17 @@ export function Field({
         {label}
       </label>
       {children}
-      {hint && !error ? (
-        <p className="mt-1 text-sm text-ink-500" id={`${id}-hint`}>
-          {hint}
-        </p>
-      ) : null}
       {error ? (
         <p className="field-error" id={`${id}-error`} role="alert">
           {error}
+        </p>
+      ) : null}
+      {/* Подсказка видна и при ошибке: правила пароля не должны исчезать
+          ровно тогда, когда они нужнее всего (п. 19 дизайн-ревью). Ошибка
+          стоит сразу под полем, правило под ней. */}
+      {hint ? (
+        <p className="mt-1 text-sm text-ink-500" id={`${id}-hint`}>
+          {hint}
         </p>
       ) : null}
     </div>
@@ -158,7 +161,7 @@ export function Field({
 
 export function describedBy(id: string, hint?: string, error?: string): string | undefined {
   const parts: string[] = [];
-  if (hint && !error) parts.push(`${id}-hint`);
+  if (hint) parts.push(`${id}-hint`);
   if (error) parts.push(`${id}-error`);
   return parts.length ? parts.join(' ') : undefined;
 }

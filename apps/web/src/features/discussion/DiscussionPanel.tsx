@@ -130,9 +130,9 @@ function Message({
           <span className="font-semibold text-ink-700">
             {comment.author.name ?? t('discussion.deletedAuthor')}
           </span>
-          {' · '}
+          {', '}
           <span>{t(`discussion.roles.${comment.author.role}`)}</span>
-          {' · '}
+          {', '}
           <span className="tnum">{formatDateTime(comment.createdAt, locale)}</span>
         </p>
         {comment.text ? (
@@ -334,7 +334,7 @@ function Composer({
               <span className="min-w-0 flex-1">
                 <span className="user-text block text-sm text-ink-800">{item.name}</span>
                 <span className="tnum block text-xs text-ink-500">
-                  {formatFileSize(item.size)} ·{' '}
+                  {formatFileSize(item.size)},{' '}
                   {item.status === 'done'
                     ? t('request.files.uploaded')
                     : item.status === 'error'

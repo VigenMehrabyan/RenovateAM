@@ -3,7 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from '@/App';
 import { AMD_SIGN, formatAmd } from '@/lib/format';
-import { renderWithProviders } from './render';
+import { radioOf, renderWithProviders } from './render';
 
 /** Testing Library схлопывает узкие неразрывные пробелы — сверяем так же. */
 const amount = (value: number): string => formatAmd(value).replace(/\s/g, ' ');
@@ -29,19 +29,19 @@ async function calculate(overrides: {
   await user.clear(screen.getByLabelText(/Площадь/));
   await user.type(screen.getByLabelText(/Площадь/), overrides.area);
   if (overrides.objectType) {
-    await user.selectOptions(screen.getByLabelText('Тип объекта'), overrides.objectType);
+    await user.click(radioOf('Тип объекта', overrides.objectType));
   }
   if (overrides.workScope) {
     await user.selectOptions(screen.getByLabelText('Объём работ'), overrides.workScope);
   }
   if (overrides.finishPackage) {
-    await user.selectOptions(screen.getByLabelText('Пакет отделки'), overrides.finishPackage);
+    await user.click(radioOf('Пакет отделки', overrides.finishPackage));
   }
   if (overrides.condition) {
-    await user.selectOptions(screen.getByLabelText('Состояние объекта'), overrides.condition);
+    await user.click(radioOf('Состояние объекта', overrides.condition));
   }
   if (overrides.ceilingHeight) {
-    await user.selectOptions(screen.getByLabelText('Высота потолков'), overrides.ceilingHeight);
+    await user.click(radioOf('Высота потолков', overrides.ceilingHeight));
   }
   await user.click(screen.getByRole('button', { name: 'Рассчитать' }));
 }
@@ -76,7 +76,7 @@ describe('быстрый расчёт', () => {
 
     expect(await screen.findByText(/Расчёт действует до/)).toBeInTheDocument();
     expect(
-      screen.getAllByText('Предварительная оценка. Точная стоимость — после замера.').length,
+      screen.getAllByText('Предварительная оценка. Точная стоимость будет после замера.').length,
     ).toBeGreaterThan(0);
     expect(screen.getByText('Что входит в стандартный пакет')).toBeInTheDocument();
   });

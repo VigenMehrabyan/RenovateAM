@@ -19,9 +19,9 @@ export const SERVICE_ENTRIES: ServiceEntries = {
     label: { ru: 'Приветствие', hy: 'Ողջույն', en: 'Greeting' },
     keywords: { ru: [], hy: [], hyLatin: [], en: [] },
     answer: {
-      ru: 'Здравствуйте! Я помощник RenovateAM. Отвечу про цены, сроки и состав работ — спрашивайте своими словами.',
+      ru: 'Здравствуйте! Я помощник RenovateAM. Отвечу про цены, сроки и состав работ. Спрашивайте своими словами.',
       hy: 'Բարև Ձեզ։ Ես RenovateAM-ի օգնականն եմ։ Կպատասխանեմ գների, ժամկետների և աշխատանքների կազմի մասին՝ հարցրեք Ձեր բառերով։',
-      en: "Hello! I'm the RenovateAM assistant. Ask me about prices, timelines and what the work includes — in your own words.",
+      en: "Hello! I'm the RenovateAM assistant. Ask me about prices, timelines and what the work includes, in your own words.",
     },
     actions: ['ESTIMATE'],
   },
@@ -53,7 +53,7 @@ export const SERVICE_ENTRIES: ServiceEntries = {
     label: { ru: 'Не понял вопрос', hy: 'Չհասկացա', en: 'Not understood' },
     keywords: { ru: [], hy: [], hyLatin: [], en: [] },
     answer: {
-      ru: 'Не уверен, что правильно понял вопрос, — не хочу гадать там, где речь о ваших деньгах. Могу позвать человека: он ответит точно. Или спросите иначе, попробую ещё раз.',
+      ru: 'Не уверен, что правильно понял вопрос: не хочу гадать там, где речь о ваших деньгах. Могу позвать человека: он ответит точно. Или спросите иначе, попробую ещё раз.',
       hy: 'Վստահ չեմ, որ ճիշտ հասկացա հարցը, իսկ երբ խոսքը Ձեր գումարի մասին է, գուշակել չեմ ուզում։ Կարող եմ կանչել մեր մասնագետին, կամ փորձեք ձևակերպել այլ կերպ։',
       en: "I'm not sure I understood you, and I'd rather not guess when it's about your money. I can get a human to answer, or you can put the question differently.",
     },
@@ -76,9 +76,9 @@ export const SERVICE_ENTRIES: ServiceEntries = {
     label: { ru: 'Позвать человека', hy: 'Կանչել մասնագետի', en: 'Call a human' },
     keywords: { ru: [], hy: [], hyLatin: [], en: [] },
     answer: {
-      ru: 'Передал менеджеру — он свяжется с вами в рабочее время. Если удобнее позвонить самому: +374 99 099 457.',
+      ru: 'Передал менеджеру, он свяжется с вами в рабочее время. Если удобнее позвонить самому: +374 99 099 457.',
       hy: 'Փոխանցեցի մենեջերին՝ նա կկապվի Ձեզ հետ աշխատանքային ժամերին։ Կարող եք նաև ինքներդ զանգահարել՝ +374 99 099 457։',
-      en: "I've passed this to our manager — they'll get in touch during working hours. You can also call us: +374 99 099 457.",
+      en: "I've passed this to our manager, they'll get in touch during working hours. You can also call us: +374 99 099 457.",
     },
     actions: ['CALL'],
   },
@@ -105,9 +105,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['price', 'cost', 'per square meter', 'how much'],
     },
     answer: {
-      ru: 'Базовая ставка стандартного пакета — 60 000 драм за 1 м². Итог зависит ещё от объёма работ, типа объекта, состояния помещения и высоты потолков. Назовите площадь и что нужно сделать — посчитаю вашу вилку прямо здесь.',
+      ru: 'Базовая ставка стандартного пакета: 60 000 драм за 1 м². Итог зависит ещё от объёма работ, типа объекта, состояния помещения и высоты потолков. Назовите площадь и что нужно сделать, посчитаю вашу вилку прямо здесь.',
       hy: 'Ստանդարտ փաթեթի բազային դրույքը՝ 60 000 դրամ 1 մ²-ի համար։ Վերջնական գումարը կախված է նաև աշխատանքների ծավալից, օբյեկտի տեսակից, տարածքի վիճակից և առաստաղի բարձրությունից։ Նշեք մակերեսը և ինչ է պետք անել՝ կհաշվեմ Ձեր միջակայքը հենց այստեղ։',
-      en: 'The base rate for the standard package is 60,000 AMD per 1 m². The final figure also depends on the scope of work, the type of property, its condition and ceiling height. Tell me the area and what needs doing — I’ll work out your range right here.',
+      en: 'The base rate for the standard package is 60,000 AMD per 1 m². The final figure also depends on the scope of work, the type of property, its condition and ceiling height. Tell me the area and what needs doing: I’ll work out your range right here.',
     },
     actions: ['ESTIMATE'],
   },
@@ -145,7 +145,7 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['how do you calculate', 'how is the price formed', 'why so much'],
     },
     answer: {
-      ru: 'Базовая ставка за м² умножается на четыре коэффициента: объём работ, тип объекта, состояние помещения и высота потолков. Вилка — минус и плюс 15 % от полученной суммы, потому что до выезда точную сумму не назовёт никто.',
+      ru: 'Базовая ставка за м² умножается на четыре коэффициента: объём работ, тип объекта, состояние помещения и высота потолков. Вилка: минус и плюс 15 % от полученной суммы, потому что до выезда точную сумму не назовёт никто.',
       hy: 'Մեկ մ²-ի բազային դրույքը բազմապատկվում է չորս գործակցով՝ աշխատանքների ծավալ, օբյեկտի տեսակ, տարածքի վիճակ և առաստաղի բարձրություն։ Միջակայքը ստացված գումարի մինուս և պլյուս 15 %-ն է, որովհետև մինչև տեղում զննումը ճշգրիտ գումարը ոչ ոք չի ասի։',
       en: 'The base rate per m² is multiplied by four factors: the scope of work, the type of property, the condition of the space and the ceiling height. The range is minus and plus 15 % of that figure, because nobody can name an exact sum before seeing the site.',
     },
@@ -162,9 +162,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['exact price', 'range', 'why a range', 'why not exact'],
     },
     answer: {
-      ru: 'Это предварительная оценка по шести параметрам, без осмотра объекта. Точную сумму сметчик считает после замера — по позициям и по тем же ставкам. Расхождение в большую сторону без вашего согласия не появляется.',
+      ru: 'Это предварительная оценка по шести параметрам, без осмотра объекта. Точную сумму сметчик считает после замера, по позициям и по тем же ставкам. Расхождение в большую сторону без вашего согласия не появляется.',
       hy: 'Սա նախնական գնահատում է վեց պարամետրով՝ առանց օբյեկտի զննման։ Ճշգրիտ գումարը նախահաշվարկողը հաշվում է չափագրումից հետո՝ ըստ դիրքերի և նույն դրույքներով։ Առանց Ձեր համաձայնության գումարը վերև չի գնում։',
-      en: 'This is a preliminary estimate based on six parameters, without an inspection of the property. The exact figure is worked out by our estimator after the measurement — item by item and at the same rates. It never goes up without your agreement.',
+      en: 'This is a preliminary estimate based on six parameters, without an inspection of the property. The exact figure is worked out by our estimator after the measurement, item by item and at the same rates. It never goes up without your agreement.',
     },
     actions: ['REQUEST'],
   },
@@ -179,9 +179,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['area mismatch', 'actual area', 'wrong area'],
     },
     answer: {
-      ru: 'Расчёт предварительный. После замера площадь уточняется, и смета пересчитывается по тем же ставкам — пересогласовывать условия заново не нужно.',
+      ru: 'Расчёт предварительный. После замера площадь уточняется, и смета пересчитывается по тем же ставкам. Пересогласовывать условия заново не нужно.',
       hy: 'Հաշվարկը նախնական է։ Չափագրումից հետո մակերեսը ճշտվում է, և նախահաշիվը վերահաշվարկվում է նույն դրույքներով՝ պայմանները նորից համաձայնեցնել պետք չէ։',
-      en: 'The calculation is preliminary. After the measurement the area is confirmed and the quote is recalculated at the same rates — there is no need to agree the terms all over again.',
+      en: 'The calculation is preliminary. After the measurement the area is confirmed and the quote is recalculated at the same rates. There is no need to agree the terms all over again.',
     },
   },
   {
@@ -195,9 +195,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['not included', 'what is not included', 'extra'],
     },
     answer: {
-      ru: 'Мебель, кухня, шкафы и бытовая техника — это обстановка, мы её не продаём и не считаем. Дизайнерские решения, нетиповые материалы, перепланировку и согласования сметчик считает отдельно от базовой ставки.',
+      ru: 'Мебель, кухня, шкафы и бытовая техника: это обстановка, мы её не продаём и не считаем. Дизайнерские решения, нетиповые материалы, перепланировку и согласования сметчик считает отдельно от базовой ставки.',
       hy: 'Կահույքը, խոհանոցը, պահարանները և կենցաղային տեխնիկան կահավորում են՝ մենք դրանք չենք վաճառում և չենք հաշվում։ Դիզայներական լուծումները, ոչ տիպային նյութերը, վերահատակագծումը և համաձայնեցումները նախահաշվարկողը հաշվում է բազային դրույքից առանձին։',
-      en: 'Furniture, the kitchen, wardrobes and household appliances are furnishing — we neither sell them nor price them. Design solutions, non-standard materials, layout changes and permits are priced by the estimator separately from the base rate.',
+      en: 'Furniture, the kitchen, wardrobes and household appliances are furnishing: we neither sell them nor price them. Design solutions, non-standard materials, layout changes and permits are priced by the estimator separately from the base rate.',
     },
   },
   {
@@ -249,7 +249,7 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['packages', 'options', 'what do you offer'],
     },
     answer: {
-      ru: 'Три объёма работ: черновой, чистовой и под ключ. Отдельно — дизайнерский проект, он считается индивидуально. Рассказать подробнее про какой-то из них?',
+      ru: 'Три объёма работ: черновой, чистовой и под ключ. Отдельно: дизайнерский проект, он считается индивидуально. Рассказать подробнее про какой-то из них?',
       hy: 'Աշխատանքների երեք ծավալ՝ սև, ավարտական և բանալու հանձնում։ Առանձին՝ դիզայներական նախագիծ, որը հաշվվում է անհատապես։ Ո՞ր մեկի մասին պատմեմ ավելի մանրամասն։',
       en: 'Three scopes of work: rough, finishing and turnkey. A design project is separate and is priced individually. Would you like to hear more about one of them?',
     },
@@ -265,9 +265,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['turnkey', 'full renovation', 'furniture included'],
     },
     answer: {
-      ru: 'Полный цикл ремонтных работ: от черновых до финишной отделки и уборки после них. Заезжаете в готовую квартиру. Мебель, кухня, шкафы и техника в «под ключ» не входят — это уже обстановка, её вы покупаете сами.',
+      ru: 'Полный цикл ремонтных работ: от черновых до финишной отделки и уборки после них. Заезжаете в готовую квартиру. Мебель, кухня, шкафы и техника в «под ключ» не входят: это уже обстановка, её вы покупаете сами.',
       hy: 'Վերանորոգման ամբողջական ցիկլ՝ սևից մինչև ավարտական հարդարում և դրանից հետո մաքրում։ Դուք մտնում եք պատրաստի բնակարան։ Կահույքը, խոհանոցը, պահարանները և տեխնիկան «բանալու հանձնման» մեջ չեն մտնում՝ դա արդեն կահավորում է, այն գնում եք ինքներդ։',
-      en: 'The full cycle of renovation work: from rough works to the final finish and the clean-up after it. You move into a finished flat. Furniture, the kitchen, wardrobes and appliances are not part of a turnkey job — that is furnishing, and you buy it yourself.',
+      en: 'The full cycle of renovation work: from rough works to the final finish and the clean-up after it. You move into a finished flat. Furniture, the kitchen, wardrobes and appliances are not part of a turnkey job: that is furnishing, and you buy it yourself.',
     },
     actions: ['ESTIMATE'],
   },
@@ -333,15 +333,15 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['design project', 'designer', 'custom design'],
     },
     answer: {
-      ru: 'Индивидуальные решения, нетиповые материалы и работы по вашему дизайн-проекту. Формулой это не считается — цену определяет сметчик по вашим материалам и чертежам. Лучше всего, если есть проект от дизайнера. Если его нет — пришлите картинки, которые вам нравятся, хоть из Pinterest или Instagram: по ним уже понятно, к чему вы стремитесь. Оставьте заявку, и сметчик подготовит смету.',
+      ru: 'Индивидуальные решения, нетиповые материалы и работы по вашему дизайн-проекту. Формулой это не считается: цену определяет сметчик по вашим материалам и чертежам. Лучше всего, если есть проект от дизайнера. Если его нет, пришлите картинки, которые вам нравятся, хоть из Pinterest или Instagram: по ним уже понятно, к чему вы стремитесь. Оставьте заявку, и сметчик подготовит смету.',
       hy: 'Անհատական լուծումներ, ոչ տիպային նյութեր և աշխատանքներ՝ ըստ Ձեր դիզայն-նախագծի։ Բանաձևով այն չի հաշվվում՝ գինը որոշում է նախահաշվարկողը՝ ըստ Ձեր նյութերի և գծագրերի։ Ամենալավ տարբերակը, երբ դիզայներից նախագիծ կա։ Եթե չկա՝ ուղարկեք նկարներ, որոնք Ձեզ դուր են գալիս, թեկուզ Pinterest-ից կամ Instagram-ից. դրանցից արդեն պարզ է, թե ինչի եք ձգտում։ Թողեք հայտ, և նախահաշվարկողը կպատրաստի նախահաշիվը։',
-      en: 'Individual solutions, non-standard materials and work to your own design project. A formula cannot price this — the figure is set by our estimator from your materials and drawings. It works best when you have a project from a designer. If you do not have one, send us pictures you like, even from Pinterest or Instagram: they already show what you are aiming for. Leave a request and the estimator will prepare a quote.',
+      en: 'Individual solutions, non-standard materials and work to your own design project. A formula cannot price this: the figure is set by our estimator from your materials and drawings. It works best when you have a project from a designer. If you do not have one, send us pictures you like, even from Pinterest or Instagram: they already show what you are aiming for. Leave a request and the estimator will prepare a quote.',
     },
     actions: ['REQUEST'],
   },
   {
     id: 'no_design_project',
-    topic: 'У меня нет дизайн-проекта — это проблема?',
+    topic: 'У меня нет дизайн-проекта, это проблема?',
     label: { ru: 'Нет дизайн-проекта', hy: 'Դիզայն-նախագիծ չկա', en: 'No design project' },
     keywords: {
       ru: ['нет дизайна', 'без проекта', 'сделаете дизайн', 'нужен дизайнер'],
@@ -350,9 +350,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['no design project', 'do you make design', 'need a designer'],
     },
     answer: {
-      ru: 'Не проблема. Проект от дизайнера помогает, но без него тоже работаем — достаточно картинок с примерами, чтобы мы поняли ваш вкус. Если нужен дизайнер, мы можем его предоставить; его работа оплачивается отдельно и в расчётную сумму ремонта не входит.',
+      ru: 'Не проблема. Проект от дизайнера помогает, но без него тоже работаем: достаточно картинок с примерами, чтобы мы поняли ваш вкус. Если нужен дизайнер, мы можем его предоставить; его работа оплачивается отдельно и в расчётную сумму ремонта не входит.',
       hy: 'Խնդիր չէ։ Դիզայների նախագիծը օգնում է, բայց առանց դրա էլ աշխատում ենք՝ բավական են օրինակների նկարները, որպեսզի հասկանանք Ձեր ճաշակը։ Եթե դիզայներ է պետք, մենք կարող ենք տրամադրել. նրա աշխատանքը վճարվում է առանձին և վերանորոգման հաշվարկային գումարի մեջ չի մտնում։',
-      en: 'Not a problem. A project from a designer helps, but we work without one too — a few reference pictures are enough for us to understand your taste. If you need a designer, we can provide one; their work is paid for separately and is not part of the calculated renovation figure.',
+      en: 'Not a problem. A project from a designer helps, but we work without one too: a few reference pictures are enough for us to understand your taste. If you need a designer, we can provide one; their work is paid for separately and is not part of the calculated renovation figure.',
     },
     actions: ['REQUEST'],
   },
@@ -367,9 +367,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['how it works', 'steps', 'where to start'],
     },
     answer: {
-      ru: 'Четыре шага. Быстрый расчёт на сайте — заявка с планом БТИ — смета от сметчика за 1–2 рабочих дня — ваше решение. Начать можно прямо сейчас, расчёт займёт минуту.',
-      hy: 'Չորս քայլ՝ արագ հաշվարկ կայքում, հայտ՝ տեխնիկական հատակագծով, նախահաշիվ նախահաշվարկողից 1–2 աշխատանքային օրում, ապա՝ Ձեր որոշումը։ Սկսել կարելի է հենց հիմա՝ հաշվարկը մեկ րոպե կտանի։',
-      en: 'Four steps. A quick calculation on the site — a request with the technical floor plan — a detailed quote from our estimator within 1–2 working days — your decision. You can start right now; the calculation takes a minute.',
+      ru: 'Четыре шага. Быстрый расчёт на сайте, заявка с планом БТИ, смета от сметчика за 1-2 рабочих дня, ваше решение. Начать можно прямо сейчас, расчёт займёт минуту.',
+      hy: 'Չորս քայլ՝ արագ հաշվարկ կայքում, հայտ՝ տեխնիկական հատակագծով, նախահաշիվ նախահաշվարկողից 1-2 աշխատանքային օրում, ապա՝ Ձեր որոշումը։ Սկսել կարելի է հենց հիմա՝ հաշվարկը մեկ րոպե կտանի։',
+      en: 'Four steps. A quick calculation on the site, a request with the technical floor plan, a detailed quote from our estimator within 1-2 working days, your decision. You can start right now; the calculation takes a minute.',
     },
     actions: ['ESTIMATE'],
   },
@@ -384,9 +384,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['how long', 'when will you answer', 'quote time'],
     },
     answer: {
-      ru: 'Сметчик отвечает за 1–2 рабочих дня. Быстрый расчёт вы получаете сразу.',
-      hy: 'Նախահաշվարկողը պատասխանում է 1–2 աշխատանքային օրում։ Արագ հաշվարկը ստանում եք անմիջապես։',
-      en: 'Our estimator replies within 1–2 working days. The quick calculation you get straight away.',
+      ru: 'Сметчик отвечает за 1-2 рабочих дня. Быстрый расчёт вы получаете сразу.',
+      hy: 'Նախահաշվարկողը պատասխանում է 1-2 աշխատանքային օրում։ Արագ հաշվարկը ստանում եք անմիջապես։',
+      en: 'Our estimator replies within 1-2 working days. The quick calculation you get straight away.',
     },
   },
   {
@@ -400,9 +400,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['how long does renovation take', 'duration', 'months'],
     },
     answer: {
-      ru: 'Для ориентира: квартира около 60 м² под ключ — примерно 3 месяца. Точный срок сметчик назовёт после замера: он зависит от объёма работ и от того, как быстро приходят материалы. Если материалы покупаете вы, срок во многом в ваших руках — задержка поставки сдвигает и работы.',
+      ru: 'Для ориентира: квартира около 60 м² под ключ: примерно 3 месяца. Точный срок сметчик назовёт после замера: он зависит от объёма работ и от того, как быстро приходят материалы. Если материалы покупаете вы, срок во многом в ваших руках: задержка поставки сдвигает и работы.',
       hy: 'Կողմնորոշման համար՝ մոտ 60 մ² բնակարանը բանալու հանձնմամբ՝ մոտավորապես 3 ամիս։ Ճշգրիտ ժամկետը նախահաշվարկողը կասի չափագրումից հետո՝ դա կախված է աշխատանքների ծավալից և այն բանից, թե որքան արագ են գալիս նյութերը։ Եթե նյութերը գնում եք Դուք, ժամկետը մեծապես Ձեր ձեռքերում է՝ մատակարարման ուշացումը հետաձգում է նաև աշխատանքները։',
-      en: 'As a guide: a flat of around 60 m² done turnkey takes roughly 3 months. The exact timeline comes from our estimator after the measurement: it depends on the scope of work and on how quickly materials arrive. If you buy the materials yourself, the timeline is largely in your hands — a delayed delivery delays the work as well.',
+      en: 'As a guide: a flat of around 60 m² done turnkey takes roughly 3 months. The exact timeline comes from our estimator after the measurement: it depends on the scope of work and on how quickly materials arrive. If you buy the materials yourself, the timeline is largely in your hands: a delayed delivery delays the work as well.',
     },
   },
   {
@@ -416,9 +416,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['registration', 'sign up', 'account'],
     },
     answer: {
-      ru: 'Чтобы посчитать цену — нет. Чтобы отправить заявку и получить смету — да, нужна почта и телефон: иначе сметчику некуда прислать результат.',
+      ru: 'Чтобы посчитать цену, нет. Чтобы отправить заявку и получить смету, да: нужна почта и телефон: иначе сметчику некуда прислать результат.',
       hy: 'Գինը հաշվելու համար՝ ոչ։ Հայտ ուղարկելու և նախահաշիվ ստանալու համար՝ այո, պետք են էլ. փոստ և հեռախոսահամար. այլապես նախահաշվարկողը արդյունքն ուղարկելու տեղ չի ունենա։',
-      en: 'To calculate a price — no. To send a request and receive a quote — yes: we need your email and phone, otherwise the estimator has nowhere to send the result.',
+      en: 'To calculate a price, no. To send a request and receive a quote, yes: we need your email and phone, otherwise the estimator has nowhere to send the result.',
     },
   },
   {
@@ -432,9 +432,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['site visit', 'measurement', 'come and see'],
     },
     answer: {
-      ru: 'Выезд замерщика бесплатный — он приезжает в течение 2–3 дней после того, как вы согласовали предварительный расчёт. Желательно, чтобы вы были на месте: на замере обсуждаются детали, и многие вопросы решаются сразу, на объекте.',
-      hy: 'Չափագրողի այցը անվճար է՝ նա գալիս է 2–3 օրվա ընթացքում այն բանից հետո, երբ Դուք համաձայնեցնում եք նախնական հաշվարկը։ Ցանկալի է, որ Դուք տեղում լինեք. չափագրման ժամանակ քննարկվում են մանրամասները, և շատ հարցեր լուծվում են անմիջապես՝ օբյեկտում։',
-      en: 'The measurement visit is free — our surveyor comes within 2–3 days after you approve the preliminary calculation. It is better if you are there: details are discussed during the measurement and many questions get settled on the spot.',
+      ru: 'Выезд замерщика бесплатный: он приезжает в течение 2-3 дней после того, как вы согласовали предварительный расчёт. Желательно, чтобы вы были на месте: на замере обсуждаются детали, и многие вопросы решаются сразу, на объекте.',
+      hy: 'Չափագրողի այցը անվճար է՝ նա գալիս է 2-3 օրվա ընթացքում այն բանից հետո, երբ Դուք համաձայնեցնում եք նախնական հաշվարկը։ Ցանկալի է, որ Դուք տեղում լինեք. չափագրման ժամանակ քննարկվում են մանրամասները, և շատ հարցեր լուծվում են անմիջապես՝ օբյեկտում։',
+      en: 'The measurement visit is free: our surveyor comes within 2-3 days after you approve the preliminary calculation. It is better if you are there: details are discussed during the measurement and many questions get settled on the spot.',
     },
     actions: ['REQUEST'],
   },
@@ -449,9 +449,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['without files', 'no floor plan', 'are files required'],
     },
     answer: {
-      ru: 'Можно. Файлы не обязательны — заявку примем и без них. С планом БТИ смета получится точнее.',
+      ru: 'Можно. Файлы не обязательны, заявку примем и без них. С планом БТИ смета получится точнее.',
       hy: 'Կարելի է։ Ֆայլերը պարտադիր չեն՝ հայտը կընդունենք նաև առանց դրանց։ Տեխնիկական հատակագծով նախահաշիվը կստացվի ավելի ճշգրիտ։',
-      en: 'You can. Files are not required — we will accept your request without them. With a technical floor plan the quote comes out more precise.',
+      en: 'You can. Files are not required, we will accept your request without them. With a technical floor plan the quote comes out more precise.',
     },
     actions: ['REQUEST'],
   },
@@ -499,9 +499,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['where is my quote', 'how will i get it', 'will you send it'],
     },
     answer: {
-      ru: 'В личном кабинете на сайте, плюс письмо на вашу почту. Там же в заявке есть переписка со сметчиком — звонить не нужно.',
+      ru: 'В личном кабинете на сайте, плюс письмо на вашу почту. Там же в заявке есть переписка со сметчиком, звонить не нужно.',
       hy: 'Կայքի անձնական էջում, գումարած՝ նամակ Ձեր էլ. փոստին։ Նույն հայտի մեջ կա նաև նամակագրություն նախահաշվարկողի հետ՝ զանգահարել պետք չէ։',
-      en: 'In your account on the site, plus an email to your inbox. The request itself also holds your correspondence with the estimator — there is no need to call.',
+      en: 'In your account on the site, plus an email to your inbox. The request itself also holds your correspondence with the estimator: there is no need to call.',
     },
   },
   {
@@ -517,7 +517,7 @@ export const CHAT_ENTRIES: ChatEntry[] = [
     answer: {
       ru: 'Да, внутри заявки есть обсуждение: пишете вопрос, сметчик отвечает там же, файлы тоже можно приложить.',
       hy: 'Այո, հայտի ներսում կա քննարկում՝ գրում եք հարցը, նախահաշվարկողը պատասխանում է նույն տեղում, ֆայլեր նույնպես կարելի է կցել։',
-      en: 'Yes — each request has a discussion thread: you write your question, the estimator answers there, and files can be attached too.',
+      en: 'Yes, each request has a discussion thread: you write your question, the estimator answers there, and files can be attached too.',
     },
   },
   {
@@ -531,9 +531,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['reject', 'decline', 'not suitable'],
     },
     answer: {
-      ru: 'Можно отклонить, указав причину. Это помогает нам понять, что не подошло — цена, сроки или что-то ещё.',
+      ru: 'Можно отклонить, указав причину. Это помогает нам понять, что не подошло: цена, сроки или что-то ещё.',
       hy: 'Կարող եք մերժել՝ նշելով պատճառը։ Դա օգնում է մեզ հասկանալ, թե ինչը չի բավարարել՝ գինը, ժամկետները, թե այլ բան։',
-      en: 'You can decline it and give a reason. That helps us understand what did not work for you — the price, the timeline or something else.',
+      en: 'You can decline it and give a reason. That helps us understand what did not work for you: the price, the timeline or something else.',
     },
   },
   {
@@ -547,9 +547,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['payment', 'prepayment', 'how to pay', 'deposit'],
     },
     answer: {
-      ru: 'Предоплата — 50 %, остальное по договорённости: здесь мы гибкие и подстраиваемся под вас. Предоплата нужна не нам «на всякий случай» — из неё бригада получает оплату каждый месяц, пока идут работы. Так люди работают спокойно и объект не останавливается.',
+      ru: 'Предоплата 50 %, остальное по договорённости: здесь мы гибкие и подстраиваемся под вас. Предоплата нужна не нам «на всякий случай»: из неё бригада получает оплату каждый месяц, пока идут работы. Так люди работают спокойно и объект не останавливается.',
       hy: 'Կանխավճարը՝ 50 %, մնացածը՝ պայմանավորվածությամբ. այստեղ մենք ճկուն ենք և հարմարվում ենք Ձեզ։ Կանխավճարը մեզ «ամեն դեպքի համար» չէ պետք՝ դրանից է բրիգադը ամսական վարձատրություն ստանում, քանի դեռ աշխատանքները շարունակվում են։ Այդպես մարդիկ հանգիստ են աշխատում, և օբյեկտը չի կանգնում։',
-      en: 'The prepayment is 50 %, the rest by agreement: we are flexible here and fit around you. The prepayment is not a safety net for us — the crew is paid out of it every month while the work goes on. That way people work calmly and the site never comes to a halt.',
+      en: 'The prepayment is 50 %, the rest by agreement: we are flexible here and fit around you. The prepayment is not a safety net for us: the crew is paid out of it every month while the work goes on. That way people work calmly and the site never comes to a halt.',
     },
   },
   {
@@ -563,9 +563,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['materials', 'who buys materials', 'purchasing'],
     },
     answer: {
-      ru: 'Материалы покупает заказчик — так вы сами выбираете, что будет у вас дома, и видите все цены. Если заниматься закупкой неудобно, мы купим за вас именно то, что вы выбрали, отдадим все чеки и ничего сверху не возьмём. Отдельно обсуждаем только особые случаи — например, если материал нужно везти из другого региона или из-за рубежа.',
+      ru: 'Материалы покупает заказчик: так вы сами выбираете, что будет у вас дома, и видите все цены. Если заниматься закупкой неудобно, мы купим за вас именно то, что вы выбрали, отдадим все чеки и ничего сверху не возьмём. Отдельно обсуждаем только особые случаи, например если материал нужно везти из другого региона или из-за рубежа.',
       hy: 'Նյութերը գնում է պատվիրատուն՝ այդպես Դուք ինքներդ եք ընտրում, թե ինչ կլինի Ձեր տանը, և տեսնում եք բոլոր գները։ Եթե գնումներով զբաղվելը հարմար չէ, մենք Ձեր փոխարեն կգնենք հենց այն, ինչ Դուք ընտրել եք, կտանք բոլոր կտրոնները և վրադիր ոչինչ չենք վերցնի։ Առանձին քննարկում ենք միայն հատուկ դեպքերը՝ օրինակ, եթե նյութը պետք է բերել այլ մարզից կամ արտերկրից։',
-      en: 'The client buys the materials — that way you choose yourself what goes into your home and you see every price. If doing the shopping is inconvenient, we will buy exactly what you chose on your behalf, hand over all the receipts and add nothing on top. We discuss separately only special cases — for example when a material has to be brought from another region or from abroad.',
+      en: 'The client buys the materials: that way you choose yourself what goes into your home and you see every price. If doing the shopping is inconvenient, we will buy exactly what you chose on your behalf, hand over all the receipts and add nothing on top. We discuss separately only special cases, for example when a material has to be brought from another region or from abroad.',
     },
   },
   {
@@ -579,9 +579,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['warranty', 'guarantee', 'will you fix it'],
     },
     answer: {
-      ru: 'Мы не меряем свою работу сроком гарантии. Для нас важнее другое: чтобы у вас всё было сделано как надо и чтобы вы спокойно назвали нас знакомым. Репутация в Армении зарабатывается годами и теряется за один объект — поэтому, если что-то окажется не так, мы это решим. Это не формулировка из договора, это то, как мы работаем.',
+      ru: 'Мы не меряем свою работу сроком гарантии. Для нас важнее другое: чтобы у вас всё было сделано как надо и чтобы вы спокойно назвали нас знакомым. Репутация в Армении зарабатывается годами и теряется за один объект, поэтому, если что-то окажется не так, мы это решим. Это не формулировка из договора, это то, как мы работаем.',
       hy: 'Մենք մեր աշխատանքը երաշխիքի ժամկետով չենք չափում։ Մեզ համար ավելի կարևոր է այլ բան՝ որ Ձեզ մոտ ամեն ինչ արված լինի ինչպես հարկն է, և որ Դուք հանգիստ մեր անունը տաք Ձեր ծանոթներին։ Հայաստանում հեղինակությունը վաստակվում է տարիներով և կորչում է մեկ օբյեկտով՝ դրա համար, եթե ինչ-որ բան այնպես չստացվի, մենք դա կլուծենք։ Սա պայմանագրի ձևակերպում չէ, սա այն է, թե ինչպես ենք մենք աշխատում։',
-      en: 'We do not measure our work by a warranty period. Something else matters more to us: that everything in your home is done properly, and that you can recommend us to people you know without a second thought. In Armenia a reputation is earned over years and lost on a single project — so if something turns out wrong, we will put it right. This is not a clause from a contract, it is how we work.',
+      en: 'We do not measure our work by a warranty period. Something else matters more to us: that everything in your home is done properly, and that you can recommend us to people you know without a second thought. In Armenia a reputation is earned over years and lost on a single project, so if something turns out wrong, we will put it right. This is not a clause from a contract, it is how we work.',
     },
   },
   {
@@ -595,9 +595,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['contract', 'official agreement'],
     },
     answer: {
-      ru: 'Да, если вам нужен письменный договор — оформим. В нём фиксируются объём работ, сумма и порядок оплаты.',
+      ru: 'Да, если вам нужен письменный договор, оформим. В нём фиксируются объём работ, сумма и порядок оплаты.',
       hy: 'Այո, եթե Ձեզ գրավոր պայմանագիր է պետք՝ կկազմենք։ Դրանում ամրագրվում են աշխատանքների ծավալը, գումարը և վճարման կարգը։',
-      en: 'Yes — if you want a written contract, we will draw one up. It sets out the scope of work, the amount and the payment schedule.',
+      en: 'Yes, if you want a written contract, we will draw one up. It sets out the scope of work, the amount and the payment schedule.',
     },
   },
   {
@@ -611,7 +611,7 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['installments', 'credit', 'pay in parts', 'bank'],
     },
     answer: {
-      ru: 'Банковской рассрочки у нас нет. Но платить всю сумму сразу и не нужно: после предоплаты остаток вносится частями по ходу работ, по договорённости — вплоть до окончания ремонта. Условия обсуждаем с вами лично.',
+      ru: 'Банковской рассрочки у нас нет. Но платить всю сумму сразу и не нужно: после предоплаты остаток вносится частями по ходу работ, по договорённости, вплоть до окончания ремонта. Условия обсуждаем с вами лично.',
       hy: 'Բանկային ապառիկ մեզ մոտ չկա։ Բայց ամբողջ գումարը միանգամից վճարել էլ պետք չէ՝ կանխավճարից հետո մնացածը մուծվում է մաս-մաս, աշխատանքների ընթացքում, պայմանավորվածությամբ՝ ընդհուպ մինչև վերանորոգման ավարտը։ Պայմանները քննարկում ենք Ձեզ հետ անձամբ։',
       en: 'We do not offer bank installments. But you do not have to pay the whole sum at once: after the prepayment the balance is paid in parts as the work goes on, by agreement, right up to the end of the renovation. We discuss the terms with you personally.',
     },
@@ -628,9 +628,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['hidden costs', 'final price', 'will the price go up'],
     },
     answer: {
-      ru: 'Скрытых доплат у нас нет: сумма из сметы остаётся прежней, пока остаётся прежним объём работ. Меняется она в одном случае — если вы сами по ходу ремонта захотите то, чего не было в плане. Такие пожелания мы считаем и согласовываем с вами до начала работ, а не ставим перед фактом в конце.',
+      ru: 'Скрытых доплат у нас нет: сумма из сметы остаётся прежней, пока остаётся прежним объём работ. Меняется она в одном случае: если вы сами по ходу ремонта захотите то, чего не было в плане. Такие пожелания мы считаем и согласовываем с вами до начала работ, а не ставим перед фактом в конце.',
       hy: 'Թաքնված լրավճարներ մեզ մոտ չկան՝ նախահաշվի գումարը մնում է նույնը, քանի դեռ նույնն է աշխատանքների ծավալը։ Այն փոխվում է մեկ դեպքում՝ եթե Դուք ինքներդ վերանորոգման ընթացքում ցանկանաք այն, ինչ նախատեսված չէր։ Այդպիսի ցանկությունները մենք հաշվում և համաձայնեցնում ենք Ձեզ հետ մինչև աշխատանքների մեկնարկը, ոչ թե վերջում փաստի առաջ դնում։',
-      en: 'There are no hidden extras with us: the figure in the quote stays the same for as long as the scope of work stays the same. It changes in one case only — if you yourself want something during the renovation that was not in the plan. We price such wishes and agree them with you before the work starts, instead of presenting you with a fact at the end.',
+      en: 'There are no hidden extras with us: the figure in the quote stays the same for as long as the scope of work stays the same. It changes in one case only: if you yourself want something during the renovation that was not in the plan. We price such wishes and agree them with you before the work starts, instead of presenting you with a fact at the end.',
     },
   },
   {
@@ -644,7 +644,7 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['where do you work', 'yerevan', 'regions'],
     },
     answer: {
-      ru: 'По всей Армении. Назовите город или область — скажу, как это отразится на сроках выезда.',
+      ru: 'По всей Армении. Назовите город или область: скажу, как это отразится на сроках выезда.',
       hy: 'Ամբողջ Հայաստանում։ Նշեք քաղաքը կամ մարզը՝ կասեմ, թե դա ինչպես կազդի այցի ժամկետների վրա։',
       en: 'All over Armenia. Tell me the city or region and I will say how it affects the visit timeline.',
     },
@@ -660,9 +660,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['who does the work', 'crew', 'subcontractors'],
     },
     answer: {
-      ru: 'Свои специалисты по всем работам — от сантехников и электриков до маляров, с бригадиром на объекте. И у каждого объекта есть свой менеджер: с ним вы на связи по любому вопросу, бегать за отдельными мастерами не нужно.',
+      ru: 'Свои специалисты по всем работам: от сантехников и электриков до маляров, с бригадиром на объекте. И у каждого объекта есть свой менеджер: с ним вы на связи по любому вопросу, бегать за отдельными мастерами не нужно.',
       hy: 'Բոլոր աշխատանքներով՝ մեր սեփական մասնագետները՝ սանտեխնիկներից և էլեկտրիկներից մինչև ներկարարները, օբյեկտում՝ բրիգադավարի հետ։ Եվ ամեն օբյեկտ ունի իր մենեջերը՝ նրա հետ կապի մեջ եք ցանկացած հարցով, առանձին վարպետների հետևից վազել պետք չէ։',
-      en: 'Our own specialists for every kind of work — from plumbers and electricians to painters, with a foreman on site. And every project has its own manager: you stay in touch with them on any question, with no need to chase individual tradesmen.',
+      en: 'Our own specialists for every kind of work: from plumbers and electricians to painters, with a foreman on site. And every project has its own manager: you stay in touch with them on any question, with no need to chase individual tradesmen.',
     },
   },
   {
@@ -676,9 +676,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['portfolio', 'examples', 'photos of your work', 'instagram'],
     },
     answer: {
-      ru: 'Конечно — наши работы собраны в Instagram: https://www.instagram.com/renovate_am — там видно и процесс, и результат по разным объектам.',
-      hy: 'Իհարկե։ Մեր աշխատանքները հավաքված են Instagram-ում՝ https://www.instagram.com/renovate_am — այնտեղ երևում է և՛ ընթացքը, և՛ արդյունքը տարբեր օբյեկտներում։',
-      en: 'Of course — our work is collected on Instagram: https://www.instagram.com/renovate_am — you can see both the process and the result across different projects.',
+      ru: 'Конечно, наши работы собраны в Instagram: https://www.instagram.com/renovate_am. Там видно и процесс, и результат по разным объектам.',
+      hy: 'Իհարկե։ Մեր աշխատանքները հավաքված են Instagram-ում՝ https://www.instagram.com/renovate_am։ Այնտեղ երևում է և՛ ընթացքը, և՛ արդյունքը տարբեր օբյեկտներում։',
+      en: 'Of course, our work is collected on Instagram: https://www.instagram.com/renovate_am. You can see both the process and the result across different projects.',
     },
     actions: ['PORTFOLIO'],
   },
@@ -693,9 +693,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['contact', 'phone', 'call you', 'whatsapp'],
     },
     answer: {
-      ru: 'Звоните или пишите в WhatsApp: +374 99 099 457. Можно и наоборот — оставьте здесь номер, и мы позвоним сами.',
+      ru: 'Звоните или пишите в WhatsApp: +374 99 099 457. Можно и наоборот: оставьте здесь номер, и мы позвоним сами.',
       hy: 'Զանգահարեք կամ գրեք WhatsApp-ով՝ +374 99 099 457։ Կարելի է նաև հակառակը՝ թողեք այստեղ Ձեր համարը, և մենք ինքներս կզանգահարենք։',
-      en: 'Call us or write on WhatsApp: +374 99 099 457. Or the other way round — leave your number here and we will call you ourselves.',
+      en: 'Call us or write on WhatsApp: +374 99 099 457. Or the other way round: leave your number here and we will call you ourselves.',
     },
     actions: ['CALL'],
   },
@@ -727,9 +727,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['thanks', 'thank you'],
     },
     answer: {
-      ru: 'Пожалуйста. Если появятся вопросы — пишите, я здесь.',
+      ru: 'Пожалуйста. Если появятся вопросы, пишите, я здесь.',
       hy: 'Խնդրեմ։ Եթե հարցեր առաջանան՝ գրեք, ես այստեղ եմ։',
-      en: 'You are welcome. If any questions come up, just write — I am here.',
+      en: 'You are welcome. If any questions come up, just write, I am here.',
     },
   },
   {
@@ -743,9 +743,9 @@ export const CHAT_ENTRIES: ChatEntry[] = [
       en: ['human', 'manager', 'real person'],
     },
     answer: {
-      ru: 'Передаю ваш вопрос сметчику — он ответит в рабочее время. Оставьте, пожалуйста, имя и телефон, чтобы он мог связаться.',
+      ru: 'Передаю ваш вопрос сметчику, он ответит в рабочее время. Оставьте, пожалуйста, имя и телефон, чтобы он мог связаться.',
       hy: 'Փոխանցում եմ Ձեր հարցը նախահաշվարկողին՝ նա կպատասխանի աշխատանքային ժամերին։ Խնդրում եմ թողնել Ձեր անունը և հեռախոսահամարը, որպեսզի նա կարողանա կապվել։',
-      en: 'I am passing your question to our estimator — they will answer during working hours. Please leave your name and phone number so they can get in touch.',
+      en: 'I am passing your question to our estimator, they will answer during working hours. Please leave your name and phone number so they can get in touch.',
     },
     actions: ['HUMAN'],
   },

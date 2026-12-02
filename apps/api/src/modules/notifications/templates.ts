@@ -62,7 +62,7 @@ function build(event: NotificationEvent): Dictionary {
     case 'EMAIL_VERIFICATION':
       return {
         RU: {
-          subject: 'RenovateAM — подтвердите e-mail',
+          subject: 'RenovateAM: подтвердите e-mail',
           heading: 'Подтвердите адрес',
           paragraphs: [
             'Подтвердите адрес, чтобы отправить заявку на расчёт.',
@@ -71,13 +71,13 @@ function build(event: NotificationEvent): Dictionary {
           action: { label: 'Подтвердить e-mail', url: event.link },
         },
         HY: {
-          subject: 'RenovateAM — հաստատեք ձեր էլ. հասցեն',
+          subject: 'RenovateAM: հաստատեք ձեր էլ. հասցեն',
           heading: 'Հաստատեք հասցեն',
           paragraphs: ['Հաստատեք հասցեն՝ հայտ ուղարկելու համար:', 'Հղումը գործում է 24 ժամ:'],
           action: { label: 'Հաստատել էլ. հասցեն', url: event.link },
         },
         EN: {
-          subject: 'RenovateAM — confirm your email',
+          subject: 'RenovateAM: confirm your email',
           heading: 'Confirm your address',
           paragraphs: [
             'Confirm your address to submit a request.',
@@ -90,7 +90,7 @@ function build(event: NotificationEvent): Dictionary {
     case 'PASSWORD_RESET':
       return {
         RU: {
-          subject: 'RenovateAM — восстановление пароля',
+          subject: 'RenovateAM: восстановление пароля',
           heading: 'Новый пароль',
           paragraphs: [
             'Вы запросили смену пароля в RenovateAM. Откройте ссылку и задайте новый пароль.',
@@ -100,7 +100,7 @@ function build(event: NotificationEvent): Dictionary {
           action: { label: 'Задать новый пароль', url: event.link },
         },
         HY: {
-          subject: 'RenovateAM — գաղտնաբառի վերականգնում',
+          subject: 'RenovateAM: գաղտնաբառի վերականգնում',
           heading: 'Նոր գաղտնաբառ',
           paragraphs: [
             'Դուք պահանջել եք փոխել RenovateAM-ի գաղտնաբառը: Բացեք հղումը և սահմանեք նոր գաղտնաբառ:',
@@ -110,7 +110,7 @@ function build(event: NotificationEvent): Dictionary {
           action: { label: 'Սահմանել նոր գաղտնաբառ', url: event.link },
         },
         EN: {
-          subject: 'RenovateAM — password reset',
+          subject: 'RenovateAM: password reset',
           heading: 'New password',
           paragraphs: [
             'You asked to change your RenovateAM password. Open the link and set a new one.',
@@ -124,7 +124,7 @@ function build(event: NotificationEvent): Dictionary {
     case 'REQUEST_SUBMITTED':
       return {
         RU: {
-          subject: `RenovateAM — заявка №${event.requestNumber} принята`,
+          subject: `RenovateAM: заявка №${event.requestNumber} принята`,
           heading: `Заявка №${event.requestNumber} принята`,
           paragraphs: [
             `Заявка №${event.requestNumber} принята в работу.`,
@@ -132,7 +132,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         HY: {
-          subject: `RenovateAM — հայտ №${event.requestNumber} ընդունված է`,
+          subject: `RenovateAM: հայտ №${event.requestNumber} ընդունված է`,
           heading: `Հայտ №${event.requestNumber} ընդունված է`,
           paragraphs: [
             `Հայտ №${event.requestNumber} ընդունված է:`,
@@ -140,7 +140,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         EN: {
-          subject: `RenovateAM — request #${event.requestNumber} received`,
+          subject: `RenovateAM: request #${event.requestNumber} received`,
           heading: `Request #${event.requestNumber} received`,
           paragraphs: [
             `Request #${event.requestNumber} is in progress.`,
@@ -152,7 +152,7 @@ function build(event: NotificationEvent): Dictionary {
     case 'REQUEST_NEEDS_INFO':
       return {
         RU: {
-          subject: `RenovateAM — по заявке №${event.requestNumber} нужны данные`,
+          subject: `RenovateAM: по заявке №${event.requestNumber} нужны данные`,
           heading: `По заявке №${event.requestNumber} нужны данные`,
           paragraphs: [
             `Сметчику не хватает данных по заявке №${event.requestNumber}.`,
@@ -160,7 +160,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         HY: {
-          subject: `RenovateAM — №${event.requestNumber} հայտի համար լրացուցիչ տվյալներ են պետք`,
+          subject: `RenovateAM: №${event.requestNumber} հայտի համար լրացուցիչ տվյալներ են պետք`,
           heading: `№${event.requestNumber} հայտի համար լրացուցիչ տվյալներ են պետք`,
           paragraphs: [
             `Հայտ №${event.requestNumber}՝ պահանջվում են լրացուցիչ տվյալներ:`,
@@ -168,7 +168,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         EN: {
-          subject: `RenovateAM — more data needed for request #${event.requestNumber}`,
+          subject: `RenovateAM: more data needed for request #${event.requestNumber}`,
           heading: `More data needed for request #${event.requestNumber}`,
           paragraphs: [
             `The estimator needs more data for request #${event.requestNumber}.`,
@@ -180,7 +180,7 @@ function build(event: NotificationEvent): Dictionary {
     case 'QUOTE_READY':
       return {
         RU: {
-          subject: `RenovateAM — смета по заявке №${event.requestNumber} готова`,
+          subject: `RenovateAM: смета по заявке №${event.requestNumber} готова`,
           heading: `Смета по заявке №${event.requestNumber} готова`,
           paragraphs: [
             `Смета по заявке №${event.requestNumber} готова.`,
@@ -188,7 +188,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         HY: {
-          subject: `RenovateAM — №${event.requestNumber} հայտի նախահաշիվը պատրաստ է`,
+          subject: `RenovateAM: №${event.requestNumber} հայտի նախահաշիվը պատրաստ է`,
           heading: `№${event.requestNumber} հայտի նախահաշիվը պատրաստ է`,
           paragraphs: [
             `Հայտ №${event.requestNumber}-ի նախահաշիվը պատրաստ է:`,
@@ -196,7 +196,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         EN: {
-          subject: `RenovateAM — quote for request #${event.requestNumber} is ready`,
+          subject: `RenovateAM: quote for request #${event.requestNumber} is ready`,
           heading: `Quote for request #${event.requestNumber} is ready`,
           paragraphs: [
             `The quote for request #${event.requestNumber} is ready.`,
@@ -211,7 +211,7 @@ function build(event: NotificationEvent): Dictionary {
       const author = event.byStaff;
       return {
         RU: {
-          subject: `RenovateAM — новое сообщение по заявке №${event.requestNumber}`,
+          subject: `RenovateAM: новое сообщение по заявке №${event.requestNumber}`,
           heading: `Новое сообщение по заявке №${event.requestNumber}`,
           paragraphs: [
             author
@@ -224,7 +224,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         HY: {
-          subject: `RenovateAM — նոր հաղորդագրություն №${event.requestNumber} հայտի վերաբերյալ`,
+          subject: `RenovateAM: նոր հաղորդագրություն №${event.requestNumber} հայտի վերաբերյալ`,
           heading: `Նոր հաղորդագրություն №${event.requestNumber} հայտի վերաբերյալ`,
           paragraphs: [
             author
@@ -237,7 +237,7 @@ function build(event: NotificationEvent): Dictionary {
           ],
         },
         EN: {
-          subject: `RenovateAM — new message on request #${event.requestNumber}`,
+          subject: `RenovateAM: new message on request #${event.requestNumber}`,
           heading: `New message on request #${event.requestNumber}`,
           paragraphs: [
             author
@@ -256,21 +256,21 @@ function build(event: NotificationEvent): Dictionary {
       const accepted = event.result === 'ACCEPTED';
       return {
         RU: {
-          subject: `RenovateAM — заявка №${event.requestNumber}: ${accepted ? 'смета принята' : 'смета отклонена'}`,
+          subject: `RenovateAM: заявка №${event.requestNumber}: ${accepted ? 'смета принята' : 'смета отклонена'}`,
           heading: `Заявка №${event.requestNumber}: ${accepted ? 'смета принята' : 'смета отклонена'}`,
           paragraphs: [
             `Клиент ${accepted ? 'принял' : 'отклонил'} смету по заявке №${event.requestNumber}.`,
           ],
         },
         HY: {
-          subject: `RenovateAM — հայտ №${event.requestNumber}: ${accepted ? 'ընդունված' : 'մերժված'}`,
+          subject: `RenovateAM: հայտ №${event.requestNumber}: ${accepted ? 'ընդունված' : 'մերժված'}`,
           heading: `Հայտ №${event.requestNumber}: ${accepted ? 'ընդունված' : 'մերժված'}`,
           paragraphs: [
             `Հաճախորդը ${accepted ? 'ընդունել' : 'մերժել'} է հայտ №${event.requestNumber}-ի նախահաշիվը:`,
           ],
         },
         EN: {
-          subject: `RenovateAM — request #${event.requestNumber}: ${accepted ? 'quote accepted' : 'quote rejected'}`,
+          subject: `RenovateAM: request #${event.requestNumber}: ${accepted ? 'quote accepted' : 'quote rejected'}`,
           heading: `Request #${event.requestNumber}: ${accepted ? 'quote accepted' : 'quote rejected'}`,
           paragraphs: [
             `The client has ${accepted ? 'accepted' : 'rejected'} the quote for request #${event.requestNumber}.`,
@@ -291,19 +291,19 @@ function build(event: NotificationEvent): Dictionary {
       ];
       return {
         RU: {
-          subject: 'RenovateAM — новый лид из чата',
+          subject: 'RenovateAM: новый лид из чата',
           heading: 'Новый лид из чата',
           paragraphs: ['Посетитель оставил контакты в чате на сайте.', ...card(CHAT_LABELS.RU)],
           action: { label: 'Открыть разговор', url: event.adminLink },
         },
         HY: {
-          subject: 'RenovateAM — նոր հայտ չատից',
+          subject: 'RenovateAM: նոր հայտ չատից',
           heading: 'Նոր հայտ չատից',
           paragraphs: ['Այցելուն թողել է իր կոնտակտները կայքի չատում:', ...card(CHAT_LABELS.HY)],
           action: { label: 'Բացել զրույցը', url: event.adminLink },
         },
         EN: {
-          subject: 'RenovateAM — new chat lead',
+          subject: 'RenovateAM: new chat lead',
           heading: 'New chat lead',
           paragraphs: [
             'A visitor left their contacts in the website chat.',
@@ -320,8 +320,8 @@ function build(event: NotificationEvent): Dictionary {
       const contacts = (labels: ChatLabels): string =>
         event.name === '' && event.phone === ''
           ? labels.noContacts
-          : `${labels.name}: ${event.name === '' ? '—' : event.name}, ${labels.phone}: ${
-              event.phone === '' ? '—' : event.phone
+          : `${labels.name}: ${event.name === '' ? '-' : event.name}, ${labels.phone}: ${
+              event.phone === '' ? '-' : event.phone
             }`;
       const body = (labels: ChatLabels): string[] => [
         labels.handoffLead,
@@ -330,19 +330,19 @@ function build(event: NotificationEvent): Dictionary {
       ];
       return {
         RU: {
-          subject: 'RenovateAM — в чате просят человека',
+          subject: 'RenovateAM: в чате просят человека',
           heading: 'В чате просят человека',
           paragraphs: body(CHAT_LABELS.RU),
           action: { label: 'Открыть разговор', url: event.adminLink },
         },
         HY: {
-          subject: 'RenovateAM — չատում խնդրում են մասնագետի',
+          subject: 'RenovateAM: չատում խնդրում են մասնագետի',
           heading: 'Չատում խնդրում են մասնագետի',
           paragraphs: body(CHAT_LABELS.HY),
           action: { label: 'Բացել զրույցը', url: event.adminLink },
         },
         EN: {
-          subject: 'RenovateAM — a chat visitor asks for a human',
+          subject: 'RenovateAM: a chat visitor asks for a human',
           heading: 'A chat visitor asks for a human',
           paragraphs: body(CHAT_LABELS.EN),
           action: { label: 'Open the conversation', url: event.adminLink },
@@ -370,7 +370,7 @@ const CHAT_LABELS: Record<Locale, ChatLabels> = {
     email: 'Почта',
     question: 'Спрашивал',
     noQuestion: 'Вопрос задать не успел',
-    noContacts: 'Контакты посетитель не оставил — связаться можно только через чат',
+    noContacts: 'Контакты посетитель не оставил, связаться можно только через чат',
     handoffLead: 'Посетитель чата просит живого человека.',
   },
   HY: {
@@ -379,7 +379,7 @@ const CHAT_LABELS: Record<Locale, ChatLabels> = {
     email: 'Էլ. փոստ',
     question: 'Հարցրել է',
     noQuestion: 'Հարց չի տրվել',
-    noContacts: 'Այցելուն կոնտակտներ չի թողել — կապվել հնարավոր է միայն չատի միջոցով',
+    noContacts: 'Այցելուն կոնտակտներ չի թողել, կապվել հնարավոր է միայն չատի միջոցով',
     handoffLead: 'Չատի այցելուն խնդրում է մասնագետի հետ խոսել:',
   },
   EN: {
@@ -388,7 +388,7 @@ const CHAT_LABELS: Record<Locale, ChatLabels> = {
     email: 'Email',
     question: 'Asked',
     noQuestion: 'No question was asked',
-    noContacts: 'The visitor left no contacts — the chat is the only way back to them',
+    noContacts: 'The visitor left no contacts, the chat is the only way back to them',
     handoffLead: 'A chat visitor is asking for a human.',
   },
 };

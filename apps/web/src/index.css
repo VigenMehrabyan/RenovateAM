@@ -103,13 +103,22 @@
     border-color: #6e8d82;
     background: #fff;
   }
-  .field-control:focus {
+  /* Фокус поля — одна обводка: тёмная рамка и мягкое кольцо. Общий
+     `outline` из слоя base здесь снят, иначе вокруг поля рисовались две
+     рамки подряд (п. 20 дизайн-ревью). */
+  .field-control:focus,
+  .field-control:focus-visible {
+    outline: none;
     border-color: #0e2b25;
     background: #fff;
-    box-shadow: 0 0 0 4px rgb(14 43 37 / 8%);
+    box-shadow: 0 0 0 3px rgb(14 43 37 / 18%);
   }
   .field-control[aria-invalid='true'] {
     border-color: #a33a32;
+  }
+  .field-control[aria-invalid='true']:focus {
+    border-color: #a33a32;
+    box-shadow: 0 0 0 3px rgb(163 58 50 / 18%);
   }
   select.field-control {
     cursor: pointer;
@@ -143,8 +152,6 @@
   }
   .surface,
   .lift-card,
-  .step-card,
-  .claim-card,
   .faq-item {
     background: rgb(255 255 255 / 85%);
     border: 1px solid rgb(14 43 37 / 10%);
@@ -255,10 +262,6 @@
       radial-gradient(ellipse at 75% 35%, rgb(169 192 183 / 20%), transparent 60%),
       linear-gradient(120deg, #0c231e, #0e2b25);
   }
-  .hero-eyebrow {
-    font-size: 0.875rem;
-    color: #dbe2de;
-  }
   .hero-title {
     font-size: clamp(2.5rem, 4.4vw, 4rem);
     max-width: 12ch;
@@ -295,6 +298,64 @@
     margin-top: 6px;
     font-size: 1rem;
   }
+  /* Выбор из двух вариантов — кнопками-переключателями, а не выпадающим
+     списком: оба варианта видны сразу, выбор в одно касание (п. 12).
+     Внутри — обычные радиокнопки: стрелки клавиатуры и программы чтения
+     экрана работают без единой строки скрипта. */
+  .segmented-field {
+    min-width: 0;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .segmented {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding: 3px;
+    border-radius: 14px;
+    background: rgb(14 43 37 / 6%);
+    border: 1px solid rgb(14 43 37 / 12%);
+  }
+  .segmented-option {
+    display: flex;
+    min-width: 0;
+  }
+  .segmented-option > span {
+    @apply text-ink-700;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 11px;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+    text-align: center;
+    cursor: pointer;
+    /* Перенос только между словами; внутри слова, лишь если оно не
+       помещается вовсе (армянские подписи на 320 px). */
+    overflow-wrap: break-word;
+    transition:
+      background-color 160ms ease-out,
+      color 160ms ease-out,
+      box-shadow 160ms ease-out;
+  }
+  .segmented-option:hover > input:not(:checked) + span {
+    background: rgb(255 255 255 / 85%);
+    color: #0c231e;
+  }
+  .segmented-option > input:checked + span {
+    background: #0e2b25;
+    color: #edf1ee;
+    box-shadow: 0 2px 8px rgb(14 43 37 / 18%);
+  }
+  .segmented-option > input:focus-visible + span {
+    outline: 2px solid #0e2b25;
+    outline-offset: 2px;
+  }
   .icon-tile {
     display: inline-flex;
     align-items: center;
@@ -304,14 +365,6 @@
     border-radius: 14px;
     background: #e7eeea;
     color: #0e2b25;
-  }
-  .claim-card {
-    border-color: transparent;
-    background: #f3f6f4;
-    box-shadow: none;
-  }
-  .step-card {
-    border-color: rgb(255 255 255 / 90%);
   }
   .lift-card {
     transition:
@@ -351,9 +404,6 @@
     border: 1px solid #fff;
     border-radius: 28px;
     box-shadow: var(--glass-shadow);
-  }
-  .result-panel {
-    border-top: 3px solid #0e2b25;
   }
 }
 
@@ -576,6 +626,16 @@
   .chat-launcher:active {
     transform: translateY(0);
   }
+  /* Пока посетитель заполняет форму, кнопка чата уходит: на телефоне она
+     закрывала стрелку списка, глаз пароля и значения расчёта (п. 1). */
+  .chat-launcher[data-hidden='true'] {
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px) scale(0.96);
+    transition:
+      opacity 160ms ease-out,
+      transform 160ms ease-out;
+  }
 
   /* Затемнение — декорация. Указателя не принимает намеренно: клик вне панели
      чат НЕ закрывает (§7.1 п. 3), и обработчика здесь нет вовсе. */
@@ -590,7 +650,7 @@
     animation: chat-fade-in 220ms var(--ease-spring) both;
   }
   .chat-overlay[data-state='closing'] {
-    animation: chat-fade-out 180ms ease-in both;
+    animation: chat-fade-out 180ms ease-out both;
   }
 
   .chat-panel {
@@ -616,7 +676,7 @@
     animation: chat-panel-in 220ms var(--ease-spring) both;
   }
   .chat-panel[data-state='closing'] {
-    animation: chat-panel-out 180ms ease-in both;
+    animation: chat-panel-out 180ms ease-out both;
   }
 
   .chat-panel-header {
@@ -958,5 +1018,25 @@
   .chat-overlay[data-state='closing'] {
     animation: chat-fade-out 140ms linear both !important;
     transform: none !important;
+  }
+}
+
+/* Под плавающей кнопкой чата на телефоне остаётся свободная полоса: конец
+   страницы (подвал) не уходит под неё (п. 1 дизайн-ревью). */
+@media (max-width: 639px) {
+  .site-footer-inner {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* Загрузка файлов: на телефоне перетаскивать нечего, там фотографируют. */
+@media (pointer: coarse) {
+  .only-fine-pointer {
+    display: none;
+  }
+}
+@media not (pointer: coarse) {
+  .only-coarse-pointer {
+    display: none;
   }
 }

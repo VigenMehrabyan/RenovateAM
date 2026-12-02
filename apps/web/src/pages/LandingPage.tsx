@@ -12,10 +12,14 @@ import { useCountUp, useRevealRef, useSeen } from '@/lib/use-reveal';
 /**
  * Лендинг.
  *
- * Композиция: тёмная плоскость героя с калькулятором поверх неё → плотный
- * блок из четырёх утверждений → этапы 01–04 на светлой подложке → сетка
- * пакетов 3+1 → состав стандартного пакета → вопросы и ответы. Плотные и
- * воздушные секции чередуются.
+ * Композиция: тёмная плоскость героя с калькулятором поверх неё, этапы
+ * одной линией на светлой подложке, сетка пакетов 3+1 с переходом к расчёту,
+ * состав стандартного пакета, вопросы и ответы. Плотные и воздушные секции
+ * чередуются.
+ *
+ * Блок из четырёх утверждений под героем убран: он повторял заголовок и
+ * строку срока, а на телефоне занимал 650 px прокрутки (п. 9 дизайн-ревью).
+ * Надзаголовки над разделами тоже убраны: заголовок говорит сам (п. 8).
  *
  * На мобильной калькулятор идёт сразу под заголовком и строкой срока,
  * на lg занимает правую колонку героя.
@@ -31,7 +35,6 @@ export function LandingPage(): JSX.Element {
   return (
     <>
       <Hero />
-      <Claims />
       <Steps />
       <Packages rates={rates} />
       <PackageContents />
@@ -59,11 +62,7 @@ function Hero(): JSX.Element {
     <section className="hero on-dark text-ink-50">
       <div className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-8 sm:py-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,30rem)] lg:gap-x-14 lg:py-16">
         <div className="hero-copy">
-          <div className="flex items-center gap-3">
-            <p className="hero-eyebrow">{t('landing.eyebrow')}</p>
-          </div>
-
-          <h1 className="display hero-title mt-6 text-ink-50">{t('landing.title')}</h1>
+          <h1 className="display hero-title text-ink-50">{t('landing.title')}</h1>
 
           <p className="mt-5 max-w-prose text-base text-ink-200/90 sm:text-lg">
             {t('landing.lead')}
@@ -95,36 +94,6 @@ function Hero(): JSX.Element {
   );
 }
 
-/* ------------------------- Четыре коротких утверждения ---------------------- */
-
-function Claims(): JSX.Element {
-  const { t } = useTranslation();
-  const claims = t('landing.claims', { returnObjects: true }) as Array<{
-    title: string;
-    text: string;
-  }>;
-
-  return (
-    <section className="bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-10 sm:py-14">
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {claims.map((claim, index) => (
-            <li key={claim.title} className="claim-card p-5">
-              <span className="icon-tile mb-4">
-                <Icon
-                  name={(['calculator', 'shield', 'clock', 'file'] as const)[index] ?? 'check'}
-                />
-              </span>
-              <h2 className="text-base font-semibold text-ink-900">{claim.title}</h2>
-              <p className="mt-2 text-sm text-ink-600">{claim.text}</p>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  );
-}
-
 /* --------------------------------- Этапы ----------------------------------- */
 
 function Steps(): JSX.Element {
@@ -138,15 +107,17 @@ function Steps(): JSX.Element {
   return (
     <section className="border-y border-ink-200 bg-ink-100" aria-labelledby="how-it-works">
       <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:py-20">
-        <p className="eyebrow">{t('landing.stepsEyebrow')}</p>
-        <h2 className="display mt-3 text-3xl sm:text-4xl" id="how-it-works">
+        <h2 className="display text-3xl sm:text-4xl" id="how-it-works">
           {t('landing.howTitle')}
         </h2>
 
         {/* Размерная линия чертежа: прочерчивается при появлении секции. */}
         <DimensionLine className="mt-6 h-3 w-full text-ink-400" revealRef={revealLine} />
 
-        <ol className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* Одна линия из четырёх шагов, без карточек: на широком экране шаги
+            стоят в ряд под размерной линией, на телефоне — компактным
+            списком с номером слева (п. 10 дизайн-ревью). */}
+        <ol className="mt-6 grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           {steps.map((step, index) => (
             <Step key={step.title} index={index} title={step.title} text={step.text} />
           ))}
@@ -164,12 +135,12 @@ function Step({ index, title, text }: { index: number; title: string; text: stri
       ref={reveal}
       data-reveal
       style={{ ['--reveal-delay' as string]: `${index * 90}ms` }}
-      className="step-card grid content-start gap-5 p-5"
+      className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-baseline gap-x-3 sm:block"
     >
-      <span className="tnum display text-4xl leading-none text-accent-400">
-        {String(index + 1).padStart(2, '0')}
+      <span className="tnum display text-3xl leading-none text-accent-400 sm:block sm:text-4xl">
+        {index + 1}
       </span>
-      <div>
+      <div className="sm:mt-3">
         <h3 className="text-base font-semibold text-ink-900">{title}</h3>
         <p className="mt-1 max-w-prose text-sm text-ink-600">{text}</p>
       </div>
@@ -209,12 +180,9 @@ function Packages({ rates }: { rates: RateSet }): JSX.Element {
     <section className="bg-white" aria-labelledby="packages-title">
       <div className="mx-auto w-full max-w-6xl px-4 py-14 sm:py-20" id="packages">
         <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="eyebrow">{t('landing.packagesEyebrow')}</p>
-            <h2 className="display mt-3 text-3xl sm:text-4xl" id="packages-title">
-              {t('landing.packagesTitle')}
-            </h2>
-          </div>
+          <h2 className="display text-3xl sm:text-4xl" id="packages-title">
+            {t('landing.packagesTitle')}
+          </h2>
           <dl className="border-l-2 border-accent-300 pl-4">
             <dt className="text-sm text-ink-600">{t('landing.baseRateLabel')}</dt>
             <dd className="mt-1 flex flex-wrap items-baseline gap-x-2">
@@ -247,15 +215,24 @@ function PackageCard({ scope, rate }: { scope: WorkScope; rate: number }): JSX.E
   const shown = useCountUp(rate, seen);
 
   return (
+    // Цена — сразу под названием, а внизу действие: раньше между описанием и
+    // ценой зияла пустота, а сделать с карточкой было нечего (п. 11).
     <div ref={seenRef} className="lift-card flex flex-col p-6">
       <h3 className="display text-2xl">{t(`calculator.workScopeOptions.${scope}`)}</h3>
-      <p className="mt-2 flex-1 text-sm text-ink-600">{t(`landing.packages.${scope}`)}</p>
-      <p className="mt-5 border-t border-ink-200 pt-4">
-        <span className="tnum block text-2xl font-semibold text-ink-900">
+      <p className="mt-2">
+        <span className="tnum text-2xl font-semibold text-ink-900">
           {formatNumber(shown)} {t('common.amdSuffix')}
-        </span>
-        <span className="mt-1 block text-sm text-ink-500">{t('landing.baseRateUnit')}</span>
+        </span>{' '}
+        <span className="text-sm text-ink-500">{t('landing.baseRateUnit')}</span>
       </p>
+      <p className="mt-3 flex-1 text-sm text-ink-600">{t(`landing.packages.${scope}`)}</p>
+      <ButtonLink
+        to={`/?workScope=${scope}#calculator`}
+        variant="secondary"
+        className="mt-5 w-full"
+      >
+        {t('landing.packageCta')}
+      </ButtonLink>
     </div>
   );
 }
@@ -270,8 +247,7 @@ function DesignerCard(): JSX.Element {
 
   return (
     <div className="designer-card on-dark flex flex-col bg-ink-900 p-6 text-ink-50">
-      <p className="eyebrow-light">{t('landing.designerCard.badge')}</p>
-      <h3 className="display mt-3 text-2xl text-ink-50">{t('landing.designerCard.title')}</h3>
+      <h3 className="display text-2xl text-ink-50">{t('landing.designerCard.title')}</h3>
       <p className="mt-2 flex-1 text-sm text-ink-200/90">{t('landing.designerCard.text')}</p>
       <div className="mt-5 border-t border-ink-700 pt-4">
         <p className="text-sm text-ink-200/90">{t('landing.designerCard.noPrice')}</p>
