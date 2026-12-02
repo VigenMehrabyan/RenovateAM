@@ -8,7 +8,8 @@ argument-hint: [что нужно сделать]
 $ARGUMENTS
 
 Веди работу как `product-manager`. Порядок: требования у `business-analyst` →
-план и границы → работа `backend` и `frontend` параллельно, `devops` по
+план и границы → указания `designer`, если меняется интерфейс → работа
+`backend` и `frontend` параллельно, `devops` по
 инфраструктуре → приёмка у `qa` → подготовка выкатки → отчёт мне по-русски.
 
 Перед стартом прочитай `CLAUDE.md`, `docs/STATUS.md` и `docs/INCIDENTS.md`.
