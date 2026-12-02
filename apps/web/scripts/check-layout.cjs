@@ -2,174 +2,292 @@
  * Pixel-perfect проверка в настоящем браузере (ревью декабря 2026).
  *
  * Не часть `pnpm test`: нужен Chromium с Playwright, которых нет в
- * зависимостях проекта. Запускать вручную на собранном сайте:
+ * зависимостях проекта. Запускать вручную на своей сборке, а не на общей
+ * папке `dist`, которую могут пересобрать посреди прогона:
  *
- *   pnpm --filter @renovateam/web build
- *   (cd apps/web && npx vite preview --port 4173) &
- *   node apps/web/scripts/check-layout.cjs
+ *   cd apps/web
+ *   npx vite build --outDir /tmp/renovateam-layout
+ *   npx vite preview --outDir /tmp/renovateam-layout --port 4181 &
+ *   BASE_URL=http://localhost:4181 node scripts/check-layout.cjs
  *
- * Адрес можно сменить переменной BASE_URL. Печатает «ALL OK» или список
- * нарушений: «ширина язык: что не так».
+ * Печатает «ALL OK» или список нарушений «путь ширина язык: что не так».
  *
- * Что проверяется, на ru/hy/en:
- * - главная на 320-1440 px: варианты калькулятора не рвутся внутри слова и
- *   не выпирают, ячейки группы одного размера, соседние блоки формы равны,
- *   подпись «Объём работ» видна целиком при любом выборе, карточки пакетов
- *   и их кнопки в ряду одного размера, кнопка в одну строку;
- * - /estimate, вход, регистрация, восстановление, 404 на 360, 390, 1440 px:
- *   кнопки результата одной ширины на телефоне, колонки с одной линии,
- *   карточка входа не прилипает к краю экрана;
+ * Критерии заказчика: соседние блоки одного размера, текст виден целиком,
+ * слово не рвётся по буквам (перенос между словами допустим), на трёх
+ * языках и на любой ширине. Что проверяется:
+ * - главная на 320-1440 px: подпись варианта не шире поля содержимого своей
+ *   ячейки (мерится ширина текста, а не scrollWidth), ячейки группы одного
+ *   размера, группы и поля в одном ряду одной высоты, «Объём работ» виден
+ *   целиком при любом выборе, карточки пакетов и кнопки в ряду одного
+ *   размера, зазор цена-описание 12 px в каждой карточке;
+ * - первый экран 1440 × 900 и 1536 × 864: карточка калькулятора целиком;
+ * - смена языка и ширины без перезагрузки: раскладка групп пересчитана;
+ * - /estimate на 320-1440 px: кнопки одной высоты (и ширины до 640 px),
+ *   подпись по центру, колонки с одной линии, значение строки данных у
+ *   правого края;
+ * - вход, регистрация, восстановление, 404: карточка не у края экрана;
  * - везде: нет прокрутки вбок, нет разрыва слова в заголовках, кнопках,
- *   ссылках, подписях; элементы шапки одной высоты.
+ *   ссылках, подписях, абзацах; элементы шапки одной высоты.
  */
 /* eslint-disable no-undef, no-console, @typescript-eslint/no-require-imports --
    скрипт для Node (require) с функциями, которые исполняются в странице
    (document, window): ни то ни другое линтеру сайта не известно. */
 const { chromium } = require('playwright');
+
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
-
-async function newPage(browser, width, locale, opts = {}) {
-  const ctx = await browser.newContext({
-    viewport: { width, height: opts.height || 900 },
-    deviceScaleFactor: 1,
-  });
-  await ctx.route('**/api/**', (r) => r.abort());
-  await ctx.addInitScript(
-    ([loc, est]) => {
-      localStorage.setItem('renovateam.locale', loc);
-      if (est) sessionStorage.setItem('renovateam.estimate', JSON.stringify(est));
-    },
-    [locale, opts.estimate || null],
-  );
-  const page = await ctx.newPage();
-  return { ctx, page };
-}
-
-const HELPERS = `
-window.__lines = function(el){
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-  const chars = [];
-  let n;
-  while ((n = walker.nextNode())) {
-    for (let i = 0; i < n.data.length; i++) {
-      const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i+1);
-      const rects = r.getClientRects();
-      if (!rects.length) continue;
-      chars.push({ c: n.data[i], top: Math.round(rects[0].top), bottom: Math.round(rects[0].bottom) });
-    }
-  }
-  const lines = [];
-  for (const ch of chars) {
-    const last = lines[lines.length-1];
-    if (!last || Math.abs(ch.top - last.top) > 3 && ch.top >= last.bottom - 3) lines.push({ top: ch.top, bottom: ch.bottom, text: ch.c });
-    else last.text += ch.c;
-  }
-  const texts = lines.map(l => l.text);
-  let midWord = false;
-  for (let i = 1; i < texts.length; i++) {
-    const a = texts[i-1], b = texts[i];
-    const endA = a[a.length-1], startB = b[0];
-    if (endA && startB && !/\\s/.test(endA) && !/\\s/.test(startB) && !/[-\\u058A]/.test(endA)) midWord = true;
-  }
-  return { lines: texts.map(t=>t.trim()).filter(Boolean), midWord };
-};
-window.__box = function(el){ const r = el.getBoundingClientRect(); return { x: Math.round(r.left*10)/10, y: Math.round(r.top*10)/10, w: Math.round(r.width*10)/10, h: Math.round(r.height*10)/10 }; };
-`;
-
-const EST = (pkg) => ({
+const LOCALES = ['ru', 'hy', 'en'];
+const LANDING_WIDTHS = [320, 360, 375, 390, 414, 768, 1024, 1280, 1440];
+const OTHER_WIDTHS = [320, 360, 390, 768, 1024, 1440];
+const estimate = (finishPackage) => ({
   input: {
     areaSqm: 80,
     objectType: 'HOUSE',
     workScope: 'TURNKEY',
-    finishPackage: pkg,
+    finishPackage,
     condition: 'SECONDARY_WITH_DEMOLITION',
     ceilingHeight: 'FROM_3M',
   },
   calculatedAt: new Date().toISOString(),
-  token: 'x',
+  token: 'layout-check',
 });
-const fails = [];
-(async () => {
-  const browser = await chromium.launch();
-  const run = async (path, width, loc, est, fn) => {
-    const { ctx, page } = await newPage(browser, width, loc, { estimate: est });
-    await page.goto(BASE + path);
-    await page.evaluate(() => document.fonts.ready);
-    await page.addStyleTag({ content: '*{transition:none!important;animation:none!important}' });
-    await page.evaluate(HELPERS);
-    await page.waitForTimeout(path === '/estimate' ? 1600 : 300);
-    const out = await page.evaluate(fn);
-    for (const f of out) fails.push(`${path} ${width} ${loc}: ${f}`);
-    await ctx.close();
-  };
-  const common = () => {
-    const f = [];
-    if (document.documentElement.scrollWidth > innerWidth)
-      f.push(`scroll ${document.documentElement.scrollWidth}`);
-    for (const el of document.querySelectorAll(
-      'main h1, main h2, main h3, main button, main a, main label, main legend, main dt, main dd, header a, header button, .segmented-option > span',
-    )) {
-      const r = el.getBoundingClientRect();
-      if (!r.width) continue;
-      const l = window.__lines(el);
-      if (l.midWord) f.push(`midWord ${el.tagName} ${JSON.stringify(l.lines)}`);
+
+/** Помощники, которые исполняются в странице. */
+const HELPERS = `
+window.__lines = function (el) {
+  // Разрыв слова — только внутри одного текстового узла: соседние элементы
+  // («от» и сумма, вопрос и ссылка) склеивать в одно слово нельзя.
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const chars = [];
+  let node;
+  let index = 0;
+  while ((node = walker.nextNode())) {
+    for (let i = 0; i < node.data.length; i++) {
+      const range = document.createRange();
+      range.setStart(node, i);
+      range.setEnd(node, i + 1);
+      const rects = range.getClientRects();
+      if (rects.length) chars.push({ c: node.data[i], node: index, top: Math.round(rects[0].top), bottom: Math.round(rects[0].bottom) });
     }
-    // header row: one height
-    const hs = [
-      ...document.querySelectorAll(
-        '.site-header > div:first-child > div > *, .site-header > div:first-child > a',
-      ),
-    ]
-      .filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).display !== 'none')
-      .map((e) => Math.round(e.getBoundingClientRect().height));
-    if (new Set(hs).size > 1) f.push(`header heights ${hs}`);
-    return f;
-  };
-  for (const loc of ['ru', 'hy', 'en']) {
-    for (const w of [320, 360, 375, 390, 414, 768, 1024, 1280, 1440]) {
-      await run(
-        '/',
-        w,
-        loc,
-        null,
-        `(${common})().concat((() => {
-        const f = [];
-        for (const g of document.querySelectorAll('.segmented')) {
-          const opts = [...g.querySelectorAll('.segmented-option > span')].map((s) => ({ r: s.getBoundingClientRect(), o: s.scrollWidth > s.clientWidth + 0.5, t: s.textContent }));
-          for (const o of opts) if (o.o) f.push('overflow ' + o.t);
-          const ws = opts.map((o) => o.r.width), hs = opts.map((o) => o.r.height);
-          if (Math.max(...ws) - Math.min(...ws) > 0.6 || Math.max(...hs) - Math.min(...hs) > 0.6) f.push('unequal cells ' + opts.map((o) => o.t + ' ' + Math.round(o.r.width) + 'x' + Math.round(o.r.height)).join(', '));
-        }
-        const kids = [...document.querySelectorAll('.calculator-form > *')].map((e) => e.getBoundingClientRect());
-        for (let i = 0; i < kids.length; i++) for (let j = i + 1; j < kids.length; j++) if (Math.abs(kids[i].top - kids[j].top) < 1 && (Math.abs(kids[i].height - kids[j].height) > 0.6 || Math.abs(kids[i].width - kids[j].width) > 0.6)) f.push('form row unequal');
-        const sel = document.getElementById('workScope');
-        for (const o of [...sel.options]) { sel.value = o.value; sel.dispatchEvent(new Event('change', { bubbles: true })); const v = document.querySelector('.select-value'); if (v) { const l = window.__lines(v); if (l.midWord || v.scrollWidth > v.clientWidth + 0.5) f.push('select ' + o.textContent); } }
-        // packages
-        const cards = [...document.querySelectorAll('.package-card')].map((c) => ({ r: c.getBoundingClientRect(), btn: c.querySelector('.btn-fill').getBoundingClientRect(), btnL: window.__lines(c.querySelector('.btn-fill')).lines.length, h3: c.querySelector('h3').getBoundingClientRect() }));
-        for (const c of cards) if (c.btnL > 1) f.push('cta lines ' + c.btnL);
-        for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) { const a = cards[i], b = cards[j]; if (Math.abs(a.r.top - b.r.top) < 1) { if (Math.abs(a.r.height - b.r.height) > 0.6 || Math.abs(a.r.width - b.r.width) > 0.6) f.push('cards unequal'); if (Math.abs(a.btn.bottom - b.btn.bottom) > 0.6 || Math.abs(a.btn.height - b.btn.height) > 0.6 || Math.abs(a.btn.width - b.btn.width) > 0.6) f.push('cta unequal ' + [a.btn.width, b.btn.width, a.btn.bottom, b.btn.bottom].map(Math.round)); } }
-        return f; })())`,
-      );
+    index++;
+  }
+  const lines = [];
+  for (const ch of chars) {
+    const last = lines[lines.length - 1];
+    if (!last || (Math.abs(ch.top - last.top) > 3 && ch.top >= last.bottom - 3)) lines.push({ top: ch.top, bottom: ch.bottom, chars: [ch] });
+    else last.chars.push(ch);
+  }
+  let midWord = false;
+  for (let i = 1; i < lines.length; i++) {
+    const end = lines[i - 1].chars[lines[i - 1].chars.length - 1];
+    const start = lines[i].chars[0];
+    if (end.node === start.node && !/\\s/.test(end.c) && !/\\s/.test(start.c) && !/[-\\u058A]/.test(end.c)) midWord = true;
+  }
+  return { lines: lines.map((l) => l.chars.map((c) => c.c).join('').trim()).filter(Boolean), midWord };
+};
+window.__textWidth = function (el) {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return Math.max(0, ...Array.from(range.getClientRects(), (r) => r.width));
+};
+window.__contentWidth = function (el) {
+  const s = getComputedStyle(el);
+  return el.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+};
+window.__common = function () {
+  const f = [];
+  if (document.documentElement.scrollWidth > innerWidth) f.push('прокрутка вбок ' + document.documentElement.scrollWidth);
+  const texts = 'main h1, main h2, main h3, main p, main button, main a, main label, main legend, main dt, main dd, header a, header button, footer a, .segmented-option > span';
+  for (const el of document.querySelectorAll(texts)) {
+    if (!el.getBoundingClientRect().width) continue;
+    const l = window.__lines(el);
+    if (l.midWord) f.push('слово рвётся ' + el.tagName + ' ' + JSON.stringify(l.lines));
+  }
+  const row = [...document.querySelectorAll('.site-header > div:first-child > div > *, .site-header > div:first-child > a')]
+    .filter((e) => e.getBoundingClientRect().width && getComputedStyle(e).display !== 'none')
+    .map((e) => Math.round(e.getBoundingClientRect().height));
+  if (new Set(row).size > 1) f.push('шапка разной высоты ' + row);
+  return f;
+};
+window.__calculator = function () {
+  const f = [];
+  for (const g of document.querySelectorAll('.segmented')) {
+    const cells = [...g.querySelectorAll('.segmented-option > span')];
+    for (const c of cells) {
+      const over = window.__textWidth(c) - window.__contentWidth(c);
+      if (over > 0.5) f.push('подпись шире ячейки на ' + over.toFixed(1) + ' px: ' + c.textContent);
     }
-    for (const w of [360, 390, 1440]) {
-      for (const pkg of ['STANDARD', 'DESIGNER'])
-        await run(
-          '/estimate',
-          w,
-          loc,
-          EST(pkg),
-          `(${common})().concat((() => { const f = []; const b = [...document.querySelectorAll('.result-panel .btn-fill')].map((e) => e.getBoundingClientRect()); if (innerWidth < 640 && new Set(b.map((r) => Math.round(r.width))).size > 1) f.push('btn widths ' + b.map((r) => Math.round(r.width))); if (innerWidth >= 640 && new Set(b.map((r) => Math.round(r.height))).size > 1) f.push('btn heights'); if (innerWidth >= 1024) { const left = document.querySelector('aside').previousElementSibling.firstElementChild; const right = document.querySelector('aside .surface'); if (Math.abs(left.getBoundingClientRect().top - right.getBoundingClientRect().top) > 0.6) f.push('columns top ' + Math.round(left.getBoundingClientRect().top) + ' ' + Math.round(right.getBoundingClientRect().top)); } return f; })())`,
-        );
-      for (const p of ['/login', '/register', '/forgot', '/nowhere'])
-        await run(
-          p,
-          w,
-          loc,
-          null,
-          `(${common})().concat((() => { const f = []; const a = document.querySelector('.auth-page'); if (a && innerWidth < 640) { const r = a.getBoundingClientRect(); if (r.left < 15.5 || r.right > innerWidth - 15.5) f.push('auth edge ' + Math.round(r.left)); } return f; })())`,
-        );
+    const r = cells.map((c) => c.getBoundingClientRect());
+    const ws = r.map((x) => x.width), hs = r.map((x) => x.height);
+    if (Math.max(...ws) - Math.min(...ws) > 0.6 || Math.max(...hs) - Math.min(...hs) > 0.6) f.push('ячейки группы разные: ' + cells.map((c, i) => c.textContent + ' ' + Math.round(ws[i]) + 'x' + Math.round(hs[i])).join(', '));
+  }
+  // Видимые блоки формы (группы и поля), а не ячейки сетки: сетка тянет
+  // ячейки по высоте ряда, и их рамки равны всегда.
+  const blocks = [...document.querySelectorAll('.calculator-form .segmented, .calculator-form .field-control')].map((e) => e.getBoundingClientRect());
+  for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
+    if (Math.abs(blocks[i].top - blocks[j].top) < 1 && Math.abs(blocks[i].height - blocks[j].height) > 0.6) f.push('блоки формы в одном ряду разной высоты ' + Math.round(blocks[i].height) + ' и ' + Math.round(blocks[j].height));
+  }
+  const select = document.getElementById('workScope');
+  for (const option of [...select.options]) {
+    select.value = option.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const v = document.querySelector('.select-value');
+    if (v && (window.__lines(v).midWord || window.__textWidth(v) > v.clientWidth + 0.5)) f.push('«Объём работ» не виден целиком: ' + option.textContent);
+  }
+  const cards = [...document.querySelectorAll('.package-card')].map((c) => ({
+    box: c.getBoundingClientRect(),
+    title: c.querySelector('h3').getBoundingClientRect(),
+    cta: c.querySelector('.btn-fill'),
+    body: [...c.querySelectorAll('.package-body > p')].map((p) => p.getBoundingClientRect()),
+    designer: c.classList.contains('designer-card'),
+  }));
+  for (const c of cards) {
+    if (window.__lines(c.cta).lines.length > 1) f.push('кнопка пакета в две строки');
+    if (!c.designer && c.body.length >= 2) {
+      const gap = c.body[1].top - c.body[0].bottom;
+      if (Math.abs(gap - 12) > 1) f.push('зазор цена-описание ' + gap.toFixed(1) + ' px');
     }
   }
+  for (let i = 0; i < cards.length; i++) for (let j = i + 1; j < cards.length; j++) {
+    const a = cards[i], b = cards[j];
+    if (Math.abs(a.box.top - b.box.top) >= 1) continue;
+    if (Math.abs(a.box.height - b.box.height) > 0.6 || Math.abs(a.box.width - b.box.width) > 0.6) f.push('карточки в ряду разного размера');
+    if (Math.abs(a.title.top - b.title.top) > 0.6) f.push('названия карточек не на одной линии');
+    const ca = a.cta.getBoundingClientRect(), cb = b.cta.getBoundingClientRect();
+    if (Math.abs(ca.bottom - cb.bottom) > 0.6 || Math.abs(ca.height - cb.height) > 0.6 || Math.abs(ca.width - cb.width) > 0.6) f.push('кнопки пакетов в ряду разные');
+  }
+  return f;
+};
+window.__estimate = function () {
+  const f = [];
+  const buttons = [...document.querySelectorAll('.result-panel .btn-fill')];
+  const r = buttons.map((b) => b.getBoundingClientRect());
+  if (new Set(r.map((x) => Math.round(x.height))).size > 1) f.push('кнопки результата разной высоты ' + r.map((x) => Math.round(x.height)));
+  if (new Set(r.map((x) => Math.round(x.width))).size > 1) f.push('кнопки результата разной ширины ' + r.map((x) => Math.round(x.width)));
+  for (const b of buttons) if (getComputedStyle(b).textAlign !== 'center') f.push('подпись кнопки не по центру');
+  if (innerWidth >= 1024) {
+    const left = document.querySelector('aside').previousElementSibling.firstElementChild.getBoundingClientRect();
+    const right = document.querySelector('aside .surface').getBoundingClientRect();
+    if (Math.abs(left.top - right.top) > 0.6) f.push('колонки не с одной линии ' + Math.round(left.top) + ' и ' + Math.round(right.top));
+  }
+  for (const row of document.querySelectorAll('aside dl > div')) {
+    const dd = row.querySelector('dd').getBoundingClientRect();
+    if (Math.abs(dd.right - row.getBoundingClientRect().right) > 0.6) f.push('значение строки данных не у правого края');
+  }
+  return f;
+};
+`;
+
+async function open(browser, path, width, locale, options = {}) {
+  const context = await browser.newContext({
+    viewport: { width, height: options.height || 900 },
+    deviceScaleFactor: 1,
+  });
+  await context.route('**/api/**', (route) => route.abort());
+  await context.addInitScript(
+    ([lang, stored]) => {
+      localStorage.setItem('renovateam.locale', lang);
+      if (stored) sessionStorage.setItem('renovateam.estimate', JSON.stringify(stored));
+    },
+    [locale, options.estimate || null],
+  );
+  const page = await context.newPage();
+  await page.goto(BASE + path);
+  await page.evaluate(() => document.fonts.ready);
+  await page.addStyleTag({ content: '*{transition:none!important;animation:none!important}' });
+  await page.evaluate(HELPERS);
+  // Ставки при отказе API приходят примерно через секунду.
+  await page.waitForTimeout(path === '/estimate' ? 1600 : 300);
+  return { context, page };
+}
+
+(async () => {
+  const browser = await chromium.launch();
+  const failures = [];
+  const report = (where, list) => list.forEach((item) => failures.push(`${where}: ${item}`));
+
+  for (const locale of LOCALES) {
+    for (const width of LANDING_WIDTHS) {
+      const { context, page } = await open(browser, '/', width, locale);
+      report(
+        `/ ${width} ${locale}`,
+        await page.evaluate(() => window.__common().concat(window.__calculator())),
+      );
+      await context.close();
+    }
+    for (const [width, height] of [
+      [1440, 900],
+      [1536, 864],
+    ]) {
+      const { context, page } = await open(browser, '/', width, locale, { height });
+      const bottom = await page.evaluate(
+        () => document.getElementById('calculator').getBoundingClientRect().bottom,
+      );
+      if (bottom > height)
+        failures.push(
+          `/ ${width}x${height} ${locale}: калькулятор не помещается в первый экран (${Math.round(bottom)})`,
+        );
+      await context.close();
+    }
+    for (const width of OTHER_WIDTHS) {
+      for (const pkg of ['STANDARD', 'DESIGNER']) {
+        const { context, page } = await open(browser, '/estimate', width, locale, {
+          estimate: estimate(pkg),
+        });
+        report(
+          `/estimate ${pkg} ${width} ${locale}`,
+          await page.evaluate(() => window.__common().concat(window.__estimate())),
+        );
+        await context.close();
+      }
+      for (const path of ['/login', '/register', '/forgot', '/nowhere']) {
+        const { context, page } = await open(browser, path, width, locale);
+        report(
+          `${path} ${width} ${locale}`,
+          await page.evaluate(() => {
+            const f = window.__common();
+            const card = document.querySelector('.auth-page');
+            if (card && innerWidth < 640) {
+              const r = card.getBoundingClientRect();
+              if (r.left < 15.5 || r.right > innerWidth - 15.5) f.push('карточка у края экрана');
+            }
+            return f;
+          }),
+        );
+        await context.close();
+      }
+    }
+  }
+
+  // Смена языка и ширины без перезагрузки: раскладка групп обязана
+  // пересчитаться (иначе подпись, посчитанная по прошлому языку или ширине,
+  // выпирает из ячейки).
+  const { context, page } = await open(browser, '/', 1440, 'ru');
+  for (const [lang, width] of [
+    ['HY', 1440],
+    ['HY', 320],
+    ['EN', 360],
+    ['HY', 375],
+    ['RU', 320],
+    ['HY', 1024],
+  ]) {
+    await page.locator('footer .language-switcher button', { hasText: lang }).click();
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(150);
+    report(`/ на месте ${lang} ${width}`, await page.evaluate(() => window.__calculator()));
+  }
+  // «ResizeObserver loop completed…» приходит событием error окна.
+  await page.evaluate(() => {
+    window.__errors = [];
+    window.addEventListener('error', (event) => window.__errors.push(event.message));
+  });
+  for (const width of [1440, 320, 1440, 360, 1024, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(100);
+  }
+  report('/ ресайз', await page.evaluate(() => window.__errors));
+  await context.close();
+
   await browser.close();
-  console.log(fails.length ? fails.join('\n') : 'ALL OK');
+  console.log(failures.length ? failures.join('\n') : 'ALL OK');
+  process.exitCode = failures.length ? 1 : 0;
 })();

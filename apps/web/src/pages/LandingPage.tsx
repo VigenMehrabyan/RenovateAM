@@ -223,17 +223,22 @@ function PackageCard({ scope, rate }: { scope: WorkScope; rate: number }): JSX.E
     // ценой зияла пустота, а сделать с карточкой было нечего (п. 11).
     <div ref={seenRef} className="package-card lift-card p-5 sm:p-6">
       <h3 className="display package-title">{t(`calculator.workScopeOptions.${scope}`)}</h3>
-      <p className="mt-2">
-        <span className="tnum text-2xl font-semibold text-ink-900">
-          {formatNumber(shown)} {t('common.amdSuffix')}
-        </span>{' '}
-        <span className="text-sm text-ink-500">{t('landing.baseRateUnit')}</span>
-      </p>
-      <p className="mt-3 text-sm text-ink-600">{t(`landing.packages.${scope}`)}</p>
+      {/* Цена и описание одним блоком: подсетка из трёх строк (название,
+          тело, кнопка). Тело стоит сверху, и чужая высота соседней карточки
+          не раздвигает зазор между ценой и описанием. */}
+      <div className="package-body">
+        <p>
+          <span className="tnum text-2xl font-semibold text-ink-900">
+            {formatNumber(shown)} {t('common.amdSuffix')}
+          </span>{' '}
+          <span className="text-sm text-ink-500">{t('landing.baseRateUnit')}</span>
+        </p>
+        <p className="mt-3 text-sm text-ink-600">{t(`landing.packages.${scope}`)}</p>
+      </div>
       <ButtonLink
         to={`/?workScope=${scope}#calculator`}
         variant="secondary"
-        className="mt-5 w-full self-end whitespace-nowrap"
+        className="package-cta w-full whitespace-nowrap"
       >
         {t('landing.packageCta')}
       </ButtonLink>
@@ -254,17 +259,14 @@ function DesignerCard(): JSX.Element {
     // карточки на 2 px шире, и кнопки в ряду не совпадали по ширине.
     <div className="package-card designer-card on-dark border border-ink-900 bg-ink-900 p-5 text-ink-50 sm:p-6">
       <h3 className="display package-title text-ink-50">{t('landing.designerCard.title')}</h3>
-      {/* Описание и оговорка занимают строки цены и описания соседней
-          карточки; в строке кнопок только кнопка. Так кнопки в ряду
-          совпадают, а над кнопкой «Под ключ» нет пустоты. */}
-      <div className="row-span-2 mt-2 text-sm text-ink-200/90">
+      <div className="package-body text-sm text-ink-200/90">
         <p>{t('landing.designerCard.text')}</p>
         <p className="mt-3 border-t border-ink-700 pt-3">{t('landing.designerCard.noPrice')}</p>
       </div>
       <ButtonLink
         to="/?finishPackage=DESIGNER#calculator"
         variant="onDark"
-        className="mt-5 w-full self-end whitespace-nowrap"
+        className="package-cta w-full whitespace-nowrap"
       >
         {t('landing.designerCard.cta')}
       </ButtonLink>

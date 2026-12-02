@@ -164,6 +164,8 @@
   }
   .btn-fill {
     position: relative;
+    /* Двухстрочная подпись по центру, как и однострочная. */
+    text-align: center;
     min-height: 48px;
     transition:
       transform 180ms var(--ease-spring),
@@ -391,13 +393,23 @@
     border-radius: 22px;
     min-width: 0;
   }
-  /* Карточка пакета — четыре строки общей подсетки: название, цена,
-     описание, кнопка. Соседние карточки в ряду совпадают построчно. */
+  /* Карточка пакета — три строки общей подсетки: название, тело (цена и
+     описание или описание и оговорка), кнопка. Названия и низ кнопок
+     соседних карточек на одной линии; тело прижато к названию, и зазор
+     от цены до описания везде 12 px, сколько бы ни занимал сосед. */
   .package-card {
     display: grid;
-    grid-row: span 4;
+    grid-row: span 3;
     grid-template-rows: subgrid;
     row-gap: 0;
+  }
+  .package-body {
+    align-self: start;
+    margin-top: 8px;
+  }
+  .package-cta {
+    align-self: end;
+    margin-top: 20px;
   }
   /* Название переносится только между словами: армянское
      «Նախապատրաստական աշխատանքներ» рвалось посреди слова. До 1024 px кегль
@@ -1080,5 +1092,49 @@
 @media not (pointer: coarse) {
   .only-coarse-pointer {
     display: none;
+  }
+}
+
+/* Калькулятор на компьютере (мышь, от 1024 px) плотнее: в одну колонку он
+   вырос на 66 px, и на 1440 × 900 карточка срезалась краем экрана, а на
+   1536 × 864 кнопка «Рассчитать» уходила под него. Подсказка площади встаёт
+   в строку подписи, поля 44 px, ячейки переключателей 40 px, кнопка 48 px
+   вровень с кнопками шапки. На телефонах и планшетах всё остаётся 44+. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .area-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: baseline;
+  }
+  .area-field > label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .area-field > [id$='-hint'] {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0 0 8px;
+  }
+  .area-field > input {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .area-field > .field-error {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  .calculator-form .field-control {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  .calculator-form #areaSqm {
+    padding-block: 4px;
+  }
+  .calculator-form .segmented-option > span {
+    min-height: 40px;
+  }
+  .calculator-form > button {
+    min-height: 48px;
   }
 }

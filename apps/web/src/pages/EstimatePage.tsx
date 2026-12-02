@@ -139,9 +139,10 @@ function AutomaticPanel({
       <p className="mt-3 border-t border-ink-200 pt-3 text-sm font-medium text-ink-700">
         {t('result.disclaimer')}
       </p>
-      {/* До 640 px кнопки друг под другом во всю ширину панели: разной
-          ширины они смотрелись случайно. Дальше в ряд. */}
-      <div className="mt-5 grid gap-3 sm:flex sm:flex-wrap">
+      {/* Кнопки одного размера: до 640 px друг под другом во всю ширину,
+          дальше две равные колонки. `auto-rows-fr`: если подпись одной
+          переносится (en 320 px), вторая становится той же высоты. */}
+      <div className="mt-5 grid auto-rows-fr gap-3 sm:grid-cols-2">
         <RequestCta />
         <ButtonLink to="/" variant="secondary">
           {t('result.recalculate')}
@@ -172,9 +173,10 @@ function ManualReviewPanel(): JSX.Element {
           </li>
         ))}
       </ul>
-      {/* До 640 px кнопки друг под другом во всю ширину панели: разной
-          ширины они смотрелись случайно. Дальше в ряд. */}
-      <div className="mt-5 grid gap-3 sm:flex sm:flex-wrap">
+      {/* Кнопки одного размера: до 640 px друг под другом во всю ширину,
+          дальше две равные колонки. `auto-rows-fr`: если подпись одной
+          переносится (en 320 px), вторая становится той же высоты. */}
+      <div className="mt-5 grid auto-rows-fr gap-3 sm:grid-cols-2">
         <RequestCta />
         <ButtonLink to="/" variant="secondary">
           {t('result.recalculate')}

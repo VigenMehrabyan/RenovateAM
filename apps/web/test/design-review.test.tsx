@@ -368,43 +368,45 @@ describe('п. 12: кнопки-переключатели', () => {
 });
 
 describe('pixel-perfect: соседние блоки одного размера', () => {
-  /** Группа с подписями заданной ширины: `scrollWidth` > `clientWidth` — слово не влезло. */
-  function group(overflow: boolean[]): HTMLElement {
+  /** Группа ячеек шириной 100 px с текстом заданной ширины. */
+  function group(widths: number[]): HTMLElement {
     const root = document.createElement('div');
-    for (const over of overflow) {
+    for (const width of widths) {
       const option = document.createElement('label');
       option.className = 'segmented-option';
       const span = document.createElement('span');
-      Object.defineProperty(span, 'clientWidth', { value: 100 });
-      Object.defineProperty(span, 'scrollWidth', { value: over ? 120 : 100 });
+      span.dataset.width = String(width);
+      Object.defineProperty(span, 'clientWidth', {
+        get: () => (root.dataset.layout === 'column' ? 300 : 100),
+      });
       option.append(span);
       root.append(option);
     }
     return root;
   }
+  const measure = (label: HTMLElement): number => Number(label.dataset.width);
 
-  it('все слова влезают — строкой; хоть одно не влезает — вся группа столбиком', () => {
-    expect(segmentedLayout(group([false, false]))).toBe('row');
-    expect(segmentedLayout(group([false, true]))).toBe('column');
-    expect(segmentedLayout(group([true, false]))).toBe('column');
+  it('все подписи влезают — строкой; хоть одна шире ячейки — вся группа столбиком', () => {
+    expect(segmentedLayout(group([80, 100]), measure)).toBe('row');
+    expect(segmentedLayout(group([80, 101]), measure)).toBe('column');
+    expect(segmentedLayout(group([101, 80]), measure)).toBe('column');
+  });
+
+  it('мерится ширина текста, а не scrollWidth: слово, упёршееся в край, не пропускается', () => {
+    // Отцентрованная подпись выступает поровну в обе стороны, и scrollWidth
+    // этого не видит: он равен ширине ячейки.
+    const node = group([110]);
+    const span = node.querySelector('span')!;
+    Object.defineProperty(span, 'scrollWidth', { get: () => span.clientWidth });
+    expect(segmentedLayout(node, measure)).toBe('column');
   });
 
   it('замер идёт в строке, а не в прежнем столбике', () => {
-    // В столбике ячейка широкая и слово влезает; в строке — нет. Мерить в
+    // В столбике ячейка широкая и подпись влезает; в строке нет. Мерить в
     // столбике значило бы вернуть группу в строку, где слово выпирает.
-    const root = document.createElement('div');
-    root.dataset.layout = 'column';
-    const option = document.createElement('label');
-    option.className = 'segmented-option';
-    const span = document.createElement('span');
-    Object.defineProperty(span, 'clientWidth', {
-      get: () => (root.dataset.layout === 'column' ? 300 : 100),
-    });
-    Object.defineProperty(span, 'scrollWidth', { value: 120 });
-    option.append(span);
-    root.append(option);
-
-    expect(segmentedLayout(root)).toBe('column');
+    const node = group([120]);
+    node.dataset.layout = 'column';
+    expect(segmentedLayout(node, measure)).toBe('column');
   });
 
   it('калькулятор в одну колонку: групп в паре, которые расходятся по высоте, нет', () => {
@@ -426,7 +428,7 @@ describe('pixel-perfect: соседние блоки одного размера
     expect(cards[0]!.parentElement!.className).toContain('sm:grid-cols-2');
     expect(cards[0]!.parentElement!.className).not.toMatch(/lg:grid-cols-4/);
     const card = ruleBody('  .package-card');
-    expect(card).toContain('grid-row: span 4');
+    expect(card).toContain('grid-row: span 3');
     expect(card).toContain('grid-template-rows: subgrid');
     for (const cta of screen.getAllByRole('link', {
       name: /Посчитать для моей площади|Выбрать этот пакет/,

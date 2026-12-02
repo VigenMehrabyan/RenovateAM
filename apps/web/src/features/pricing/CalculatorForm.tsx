@@ -105,6 +105,7 @@ export function CalculatorForm(): JSX.Element {
         label={`${t('calculator.area')}, ${t('calculator.areaUnit')}`}
         hint={t('calculator.areaHint')}
         error={areaError}
+        className="area-field"
       >
         <TextInput
           id="areaSqm"
@@ -232,49 +233,85 @@ function Segmented({
  * Строкой или столбиком (pixel-perfect ревью, декабрь 2026).
  *
  * Подпись варианта переносится только между словами, внутри слова никогда.
- * Если хоть одно слово хоть одной подписи не помещается в свою ячейку
- * строкой, вся группа встаёт столбиком на всю ширину. Ячейки одной группы
- * всегда одного размера: в строке их выравнивает ряд сетки, в столбике
- * `grid-auto-rows: 1fr`.
+ * Если хоть одна подпись хоть в одной ячейке не помещается в поле
+ * содержимого (ширина ячейки минус отступы по 10 px), вся группа встаёт
+ * столбиком на всю ширину. Ячейки одной группы всегда одного размера: в
+ * строке их выравнивает ряд сетки, в столбике `grid-auto-rows: 1fr`.
  *
- * Слово, которое не помещается, выпирает из ячейки: `scrollWidth` подписи
- * больше `clientWidth`. Это и есть замер, без таблиц ширин под шрифты.
+ * Мерится ширина самого текста, а не `scrollWidth`: подпись отцентрована,
+ * и слово шире ячейки выступает за неё поровну в обе стороны. Левый выступ
+ * в `scrollWidth` не попадает, правый прячется в отступ: замер по
+ * `scrollWidth` пропускал слова, упёршиеся в край плашки (hy на 320-390 px).
  */
-export function segmentedLayout(group: HTMLElement): 'row' | 'column' {
+export function segmentedLayout(
+  group: HTMLElement,
+  measure: (label: HTMLElement) => number = textWidth,
+): 'row' | 'column' {
   group.dataset.layout = 'row';
   const labels = group.querySelectorAll<HTMLElement>('.segmented-option > span');
-  const overflows = Array.from(labels).some((label) => label.scrollWidth > label.clientWidth + 0.5);
+  const overflows = Array.from(labels).some((label) => measure(label) > contentWidth(label) + 0.5);
   return overflows ? 'column' : 'row';
 }
 
-/** Пересчёт раскладки группы: при смене ширины, языка и после загрузки шрифтов. */
+/** Ширина поля содержимого: ячейка без внутренних отступов. */
+function contentWidth(label: HTMLElement): number {
+  const style = getComputedStyle(label);
+  return (
+    label.clientWidth - (parseFloat(style.paddingLeft) || 0) - (parseFloat(style.paddingRight) || 0)
+  );
+}
+
+/** Ширина самой широкой строки текста подписи. */
+export function textWidth(label: HTMLElement): number {
+  const range = document.createRange();
+  range.selectNodeContents(label);
+  // В jsdom у Range нет геометрии: там раскладки нет, и подпись «влезает».
+  if (typeof range.getClientRects !== 'function') return 0;
+  return Math.max(0, ...Array.from(range.getClientRects(), (rect) => rect.width));
+}
+
+/**
+ * Пересчёт раскладки группы: при смене ширины, языка и после загрузки
+ * шрифтов (армянский грузится подмножеством, иногда позже `fonts.ready`).
+ *
+ * Пересчёт откладывается на следующий кадр: смена раскладки меняет высоту
+ * группы, и правка прямо в обратном вызове наблюдателя давала в консоли
+ * «ResizeObserver loop completed with undelivered notifications».
+ */
 function useSegmentedLayout(group: { current: HTMLDivElement | null }, labels: string): void {
   useLayoutEffect(() => {
     const node = group.current;
     if (!node) return;
     let width = -1;
     const fit = (force: boolean): void => {
-      // Смена раскладки меняет только высоту группы: по ней пересчитывать
-      // нечего, иначе наблюдатель гонял бы сам себя.
+      // Высота группы от раскладки меняется, ширина нет: по одной высоте
+      // пересчитывать нечего, иначе наблюдатель гонял бы сам себя.
       if (!force && node.clientWidth === width) return;
       width = node.clientWidth;
       node.dataset.layout = segmentedLayout(node);
     };
     fit(true);
+
+    let frame = 0;
+    const later = (force: boolean): void => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => fit(force));
+    };
+    const fonts = document.fonts as FontFaceSet | undefined;
     let alive = true;
-    void document.fonts?.ready.then(() => {
-      if (alive) fit(true);
+    void fonts?.ready.then(() => {
+      if (alive) later(true);
     });
-    if (typeof ResizeObserver === 'undefined') {
-      return () => {
-        alive = false;
-      };
-    }
-    const observer = new ResizeObserver(() => fit(false));
-    observer.observe(node);
+    const onFonts = (): void => later(true);
+    fonts?.addEventListener?.('loadingdone', onFonts);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => later(false));
+    observer?.observe(node);
     return () => {
       alive = false;
-      observer.disconnect();
+      cancelAnimationFrame(frame);
+      fonts?.removeEventListener?.('loadingdone', onFonts);
+      observer?.disconnect();
     };
   }, [group, labels]);
 }
