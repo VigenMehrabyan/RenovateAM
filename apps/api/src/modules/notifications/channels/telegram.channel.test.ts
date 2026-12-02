@@ -28,11 +28,20 @@ describe('текст сообщения в Telegram', () => {
     expect(renderTelegramMessage(LEAD)).toBe(
       [
         '🔔 Новый лид из чата',
-        'Ани · +37499099457',
+        'Ани, +37499099457',
         'Спрашивала: сколько стоит ремонт 60 м² под ключ',
-        '→ https://renovateam.am/admin/chat/0b2f',
+        'https://renovateam.am/admin/chat/0b2f',
       ].join('\n'),
     );
+  });
+
+  it('без «нейросетевых» знаков: менеджер тоже человек', () => {
+    for (const locale of ['RU', 'HY', 'EN'] as const) {
+      for (const event of [LEAD, HANDOFF, { ...LEAD, name: '', phone: '', question: '' }]) {
+        const text = renderTelegramMessage({ ...event, locale });
+        expect(text).not.toMatch(/[\u2014\u2013\u2026\u00B7\u2192\u201C\u201D]/);
+      }
+    }
   });
 
   it('переписка целиком не уходит: только первый вопрос и ссылка', () => {
@@ -103,7 +112,7 @@ describe('канал Telegram', () => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     expect(body.chat_id).toBe('-100500');
     expect(body.disable_web_page_preview).toBe(true);
-    expect(String(body.text)).toContain('→ https://renovateam.am/admin/chat/0b2f');
+    expect(String(body.text)).toContain('https://renovateam.am/admin/chat/0b2f');
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 

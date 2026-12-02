@@ -109,9 +109,9 @@ const WORDING: Record<
  * Текст сообщения, ровно по образцу из §6:
  *
  *     🔔 Новый лид из чата
- *     Ани · +374 99 099 457
+ *     Ани, +374 99 099 457
  *     Спрашивала: сколько стоит ремонт 60 м² под ключ
- *     → https://renovateam.am/admin/chat/<id>
+ *     https://renovateam.am/admin/chat/<id>
  *
  * Без разметки Markdown: имя посетителя и его вопрос — произвольный текст,
  * и `*`, `_` или `[` в нём сломали бы разбор на стороне Telegram. Простой
@@ -123,16 +123,13 @@ export function renderTelegramMessage(
   const wording = WORDING[event.locale];
   const title = event.type === 'CHAT_LEAD' ? wording.lead : wording.handoff;
 
-  const contact = [event.name, event.phone].filter((part) => part !== '').join(' · ');
+  const contact = [event.name, event.phone].filter((part) => part !== '').join(', ');
   const question =
     event.question === '' ? wording.noQuestion : `${wording.asked}: ${collapse(event.question)}`;
 
-  return [
-    title,
-    contact === '' ? wording.noContacts : contact,
-    question,
-    `→ ${event.adminLink}`,
-  ].join('\n');
+  return [title, contact === '' ? wording.noContacts : contact, question, event.adminLink].join(
+    '\n',
+  );
 }
 
 /**

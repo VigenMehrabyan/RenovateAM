@@ -143,7 +143,7 @@ export function runEstimateTool(raw: unknown, rates: RateSet): EstimateToolResul
     amountMinAmd: result.amountMin,
     amountMaxAmd: result.amountMax,
     validityDays: ESTIMATE_VALIDITY_DAYS,
-    note: 'Предварительная оценка. Точная стоимость — после замера.',
+    note: 'Предварительная оценка. Точная стоимость будет после замера.',
   });
 }
 
@@ -184,8 +184,8 @@ export const CHAT_TOOLS: LlmTool[] = [
       'Калькулятор RenovateAM: предварительная вилка стоимости ремонта по тем же ставкам, что на сайте. ' +
       'Вызывай, когда посетитель хочет узнать стоимость своего ремонта и известна площадь (в том числе из ' +
       'предыдущих реплик). Передавай только те параметры, которые посетитель назвал сам; остальные не ' +
-      'придумывай — калькулятор возьмёт значения по умолчанию и перечислит их в assumedByDefault. ' +
-      'Если посетитель уточнил параметры после расчёта — вызови снова с уточнёнными.',
+      'придумывай: калькулятор возьмёт значения по умолчанию и перечислит их в assumedByDefault. ' +
+      'Если посетитель уточнил параметры после расчёта, вызови снова с уточнёнными.',
     input_schema: {
       type: 'object',
       properties: {
@@ -193,29 +193,28 @@ export const CHAT_TOOLS: LlmTool[] = [
         objectType: {
           type: 'string',
           enum: VALUES.objectType,
-          description: 'APARTMENT — квартира, HOUSE — частный дом.',
+          description: 'APARTMENT: квартира, HOUSE: частный дом.',
         },
         workScope: {
           type: 'string',
           enum: VALUES.workScope,
-          description:
-            'TURNKEY — под ключ, FINISHING — чистовая отделка, ROUGH — черновая отделка.',
+          description: 'TURNKEY: под ключ, FINISHING: чистовая отделка, ROUGH: черновая отделка.',
         },
         finishPackage: {
           type: 'string',
           enum: VALUES.finishPackage,
-          description: 'STANDARD — стандартный пакет, DESIGNER — дизайнерский проект.',
+          description: 'STANDARD: стандартный пакет, DESIGNER: дизайнерский проект.',
         },
         condition: {
           type: 'string',
           enum: VALUES.condition,
           description:
-            'NEW_BUILDING — новостройка, SECONDARY_WITH_DEMOLITION — вторичка с демонтажом.',
+            'NEW_BUILDING: новостройка, SECONDARY_WITH_DEMOLITION: вторичка с демонтажом.',
         },
         ceilingHeight: {
           type: 'string',
           enum: VALUES.ceilingHeight,
-          description: 'UP_TO_3M — потолки до 3 м, FROM_3M — от 3 м.',
+          description: 'UP_TO_3M: потолки до 3 м, FROM_3M: от 3 м.',
         },
       },
       required: ['areaSqm'],
@@ -227,7 +226,7 @@ export const CHAT_TOOLS: LlmTool[] = [
     description:
       'Вызывай, когда сообщение посетителя не относится ни к ремонту, ни к услугам, ценам и сайту ' +
       'RenovateAM: погода, программный код, политика, рецепты, домашние задания и тому подобное. ' +
-      'Текст ответа писать не нужно — его покажет сайт на языке, который ты укажешь.',
+      'Текст ответа писать не нужно: его покажет сайт на языке, который ты укажешь.',
     input_schema: {
       type: 'object',
       properties: {
@@ -235,7 +234,7 @@ export const CHAT_TOOLS: LlmTool[] = [
           type: 'string',
           enum: OFF_TOPIC_LANGUAGES,
           description:
-            'Язык сообщения посетителя: ru — русский, hy — армянский (в том числе латиницей), en — английский.',
+            'Язык сообщения посетителя: ru, русский; hy, армянский (в том числе латиницей); en, английский.',
         },
       },
       required: ['language'],

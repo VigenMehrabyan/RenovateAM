@@ -335,9 +335,14 @@
     line-height: 1.25;
     text-align: center;
     cursor: pointer;
-    /* Перенос только между словами; внутри слова, лишь если оно не
-       помещается вовсе (армянские подписи на 320 px). */
-    overflow-wrap: break-word;
+    /* `min-width: 0` и `anywhere`: длинное слово («ապամոնտաժմամբ»)
+       переносится внутри, а не раздвигает подпись шире её колонки. С
+       `break-word` минимальная ширина не уменьшалась, и на 320-390 px
+       армянские подписи вылезали за группу. Русские и английские подписи
+       в полную ширину колонки помещаются целыми словами. */
+    min-width: 0;
+    overflow-wrap: anywhere;
+    hyphens: auto;
     transition:
       background-color 160ms ease-out,
       color 160ms ease-out,

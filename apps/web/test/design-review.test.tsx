@@ -189,6 +189,23 @@ describe('п. 8–13: главная', () => {
     await userEvent.click(actions[0]!);
     expect(screen.getByLabelText('Объём работ')).toHaveValue('ROUGH');
     expect(screen.getByLabelText(/Площадь/)).toHaveFocus();
+
+    // Повторный выбор того же пакета после ручной правки: адрес тот же,
+    // а пакет снова выбран и фокус снова в площади.
+    await userEvent.selectOptions(screen.getByLabelText('Объём работ'), 'TURNKEY');
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Пакет отделки' })).getByRole('radio', {
+        name: 'Дизайнерский',
+      }),
+    );
+    await userEvent.click(actions[0]!);
+    expect(screen.getByLabelText('Объём работ')).toHaveValue('ROUGH');
+    expect(
+      within(screen.getByRole('group', { name: 'Пакет отделки' })).getByRole('radio', {
+        name: 'Стандартный',
+      }),
+    ).toBeChecked();
+    expect(screen.getByLabelText(/Площадь/)).toHaveFocus();
   });
 
   it('пакет из ссылки заменяет дизайнерский: цена у стандартного пакета есть', () => {
@@ -211,6 +228,13 @@ describe('п. 8–13: главная', () => {
       null,
     );
     guest.unmount();
+
+    // Клиент — не сотрудник: кнопка у него есть, и в кабинете тоже.
+    const client = renderWithProviders(<App />, { route: '/estimate', user: makeUser() });
+    expect(
+      within(screen.getByRole('banner')).getByRole('link', { name: 'Узнать цену' }),
+    ).toBeInTheDocument();
+    client.unmount();
 
     renderWithProviders(<App />, { route: '/admin', user: makeUser({ role: 'ESTIMATOR' }) });
     expect(
@@ -301,5 +325,35 @@ describe('п. 19–21: формы и движение', () => {
   it('чат закрывается с ease-out, как и открывается', () => {
     expect(ruleBody("  .chat-panel[data-state='closing']")).toContain('ease-out');
     expect(ruleBody("  .chat-overlay[data-state='closing']")).toContain('ease-out');
+  });
+});
+
+describe('п. 12: кнопки-переключатели', () => {
+  it('радиокнопки спрятаны только визуально: стрелки и Tab работают', async () => {
+    renderWithProviders(<App />, { route: '/' });
+    const group = screen.getByRole('group', { name: 'Тип объекта' });
+    for (const radio of within(group).getAllByRole('radio')) {
+      // `hidden` или `display: none` убрали бы вариант из порядка фокуса.
+      expect(radio).not.toHaveAttribute('hidden');
+      expect(radio.className).toBe('sr-only');
+    }
+
+    const apartment = within(group).getByRole('radio', { name: 'Квартира' });
+    act(() => apartment.focus());
+    await userEvent.keyboard('{ArrowRight}');
+    expect(within(group).getByRole('radio', { name: 'Частный дом' })).toBeChecked();
+  });
+
+  it('у выбранного варианта видна рамка фокуса', () => {
+    expect(ruleBody('  .segmented-option > input:focus-visible + span')).toMatch(
+      /outline: 2px solid/,
+    );
+  });
+
+  it('длинная подпись переносится, а не раздвигает группу (армянский на 320 px)', () => {
+    const label = ruleBody('  .segmented-option > span');
+    expect(label).toContain('min-width: 0');
+    expect(label).toContain('overflow-wrap: anywhere');
+    expect(label).not.toContain('nowrap');
   });
 });
