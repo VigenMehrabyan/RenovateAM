@@ -155,8 +155,10 @@ function toArea(value: unknown): number | null {
   } else if (typeof value === 'string') {
     // Ведущее число: «50», «50 м²», «1 000», «50,5». «0x32» и «много» числом
     // не считаются — разбор не доверяет Number() со всеми его форматами.
-    const match = /^\s*(\d[\d\s\u00A0]*(?:[.,]\d+)?)/.exec(value);
-    if (match) number = Number(match[1]!.replace(/[\s\u00A0]/g, '').replace(',', '.'));
+    // Разряды делит только пробел перед группой из трёх цифр: «50\n2» и
+    // «50 2» — не 502.
+    const match = /^\s*(\d{1,3}(?:[ \u00A0]\d{3})+(?!\d)|\d+)((?:[.,]\d+)?)/.exec(value);
+    if (match) number = Number(match[1]!.replace(/[ \u00A0]/g, '') + match[2]!.replace(',', '.'));
   }
   return Number.isFinite(number) && number > 0 ? Math.round(number * 100) / 100 : null;
 }

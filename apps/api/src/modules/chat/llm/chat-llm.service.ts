@@ -13,7 +13,7 @@ import {
   OFF_TOPIC_TOOL_NAME,
   runEstimateTool,
 } from './estimate-tool';
-import { numbersIn, rejectReason } from './guard';
+import { mentionsMoney, rejectReason } from './guard';
 import { buildRequest, type ChatFact } from './prompt';
 import {
   CHAT_LLM_PROVIDER,
@@ -42,15 +42,6 @@ export const MAX_TOOL_ROUNDS = 2;
  * ждёт, а посетитель видит «печатает».
  */
 export const TURN_DEADLINE_MS = 12_000;
-
-/**
- * Наименьшее число, которое считается суммой в драмах. Площадь — до 1000 м²,
- * сроки и проценты — единицы и десятки; всё от десяти тысяч в ответе о ремонте
- * — деньги. Нужно для дизайнерского пакета: калькулятор сумм не отдал, и
- * никакой суммы в ответе быть не должно, даже разрешённой (60 000 из базы,
- * вилка стандартного пакета из прошлой реплики).
- */
-export const MIN_MONEY_AMOUNT = 10_000;
 
 /** Остановки модели, после которых ответ готов. Остальные — не ответ. */
 const FINAL_STOP_REASONS = new Set(['end_turn', 'stop_sequence']);
@@ -205,8 +196,8 @@ export class ChatLlmService {
       const reason = rejectReason(text, sources);
       if (reason !== null) return this.fallback(reason);
       // Дизайнерский пакет: калькулятор сумм не отдал — значит, суммы нет и в
-      // ответе, даже если число где-то разрешено (§8.6).
-      if (manualReview && numbersIn(text).some((number) => Number(number) >= MIN_MONEY_AMOUNT)) {
+      // ответе ни цифрами, ни словом, даже если число где-то разрешено (§8.6).
+      if (manualReview && mentionsMoney(text)) {
         return this.fallback('designer_amount');
       }
       return { status: 'ANSWER', text, usedEstimate };

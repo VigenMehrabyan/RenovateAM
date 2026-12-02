@@ -139,8 +139,8 @@ export class ChatService implements ChatPublicService {
 
     // Язык определяется для каждого сообщения заново и запоминается в сессии:
     // ответы, приветствие и письма менеджеру идут на нём (§2).
-    const locale = detectLocale(text, session.locale, CHAT_ENTRIES);
-    const { reply, source } = await this.botReply(sessionId, text, locale);
+    const detected = detectLocale(text, session.locale, CHAT_ENTRIES);
+    const { reply, source, locale = detected } = await this.botReply(sessionId, text, detected);
 
     const now = new Date();
     await this.repository.appendMessages(
@@ -321,7 +321,7 @@ export class ChatService implements ChatPublicService {
     sessionId: string,
     text: string,
     locale: Locale,
-  ): Promise<{ reply: ChatReply; source: ChatAnswerSource }> {
+  ): Promise<{ reply: ChatReply; source: ChatAnswerSource; locale?: Locale }> {
     const deterministic = this.answer(text, locale);
     if (!this.llm.enabled) return { reply: deterministic, source: 'KEYWORDS' };
 
@@ -350,6 +350,9 @@ export class ChatService implements ChatPublicService {
           needsContacts: false,
         },
         source: 'MODEL',
+        // Язык, названный моделью, запоминается в сессии: следующие служебные
+        // ответы и письмо менеджеру пойдут на нём, а не на языке интерфейса.
+        locale: replyLocale,
       };
     }
     if (outcome.status === 'ANSWER') {

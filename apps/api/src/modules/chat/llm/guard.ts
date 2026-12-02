@@ -86,6 +86,45 @@ export function rejectReason(answer: string, sources: string[]): RejectReason | 
   return null;
 }
 
+/** Наименьшее число цифрами, которое само по себе считается суммой в драмах. */
+export const MIN_MONEY_AMOUNT = 10_000;
+
+/** «млн», «тыс.», «миллиона», «հազար», «thousand», «3k» — множитель суммы. */
+const MULTIPLIER =
+  '(?:млн|миллион\\p{L}*|млрд|тыс\\p{L}*|million\\p{L}*|mln|thousand\\p{L}*|k|K|հազ\\p{L}*|միլիոն\\p{L}*)';
+
+/** Валюта: «драм», «драмов», «AMD», «֏», «դրամ», «dram». */
+const CURRENCY = '(?:драм\\p{L}*|AMD|amd|֏|դրամ\\p{L}*|dram\\p{L}*)';
+
+/** Число цифрами с разделителями разрядов и дробью: «3», «60 000», «1,5». */
+const AMOUNT = `\\d(?:[\\d.,]|${GROUP_SPACES}(?=\\d))*`;
+
+/** Число, за которым идёт множитель или валюта: «3 млн», «60 тысяч драм», «60 000 ֏». */
+const AMOUNT_WITH_WORD = new RegExp(
+  `${AMOUNT}${GROUP_SPACES}?(?:${MULTIPLIER}(?![\\p{L}])\\.?${GROUP_SPACES}?(?:${CURRENCY})?|${CURRENCY})`,
+  'u',
+);
+
+/** Валюта перед числом: «AMD 60 000», «֏60 000». */
+const CURRENCY_THEN_AMOUNT = new RegExp(`(?:AMD|amd|֏)${GROUP_SPACES}?\\d`, 'u');
+
+/**
+ * Есть ли в ответе сумма денег — цифрами, словом или знаком валюты.
+ *
+ * Нужна для дизайнерского пакета: калькулятор суммы не отдал, и в ответе её
+ * быть не должно, даже составленной из разрешённых чисел. Проверки «число
+ * есть в базе» тут мало: «3 млн драм» собрано из тройки, которая в базе
+ * встречается как срок. Поэтому суммой считается и число от десяти тысяч, и
+ * любое число со словом-множителем или с валютой рядом.
+ *
+ * Ложное срабатывание (телефон из девяти цифр) безвредно: ответ молча
+ * уступает базе знаний.
+ */
+export function mentionsMoney(text: string): boolean {
+  if (numbersIn(text).some((number) => Number(number) >= MIN_MONEY_AMOUNT)) return true;
+  return AMOUNT_WITH_WORD.test(text) || CURRENCY_THEN_AMOUNT.test(text);
+}
+
 /**
  * Одна каноническая запись числа.
  *

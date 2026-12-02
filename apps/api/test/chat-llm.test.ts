@@ -311,6 +311,19 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     const reply = await sendMessage(sessionId, 'vaghy inch exanak klini?');
 
     expect(reply.text).toBe(OFF_TOPIC_REPLY.hy);
+    // Подсказки тем — на том же языке, что и фраза, а не на языке сессии.
+    const labels = (language: 'ru' | 'hy') => CHAT_ENTRIES.map((entry) => entry.label[language]);
+    expect(reply.suggestions.length).toBeGreaterThan(0);
+    for (const suggestion of reply.suggestions) {
+      expect(labels('hy')).toContain(suggestion);
+      expect(labels('ru')).not.toContain(suggestion);
+    }
+    // И сессия запомнила армянский: следующие служебные ответы пойдут на нём.
+    const { rows } = await context.db.query<{ locale: string }>(
+      `SELECT "locale" FROM "chat_sessions" WHERE "id" = $1`,
+      [sessionId],
+    );
+    expect(rows[0]!.locale).toBe('HY');
   });
 
   it('ставок в базе нет — посетитель получает ответ, а не 500, и вопрос сохранён', async () => {

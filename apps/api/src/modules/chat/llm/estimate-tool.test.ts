@@ -95,6 +95,15 @@ describe('калькулятор для модели', () => {
     });
   });
 
+  it('перевод строки и пробел без группы из трёх цифр — не разряды', () => {
+    expect(parse(runEstimateTool({ areaSqm: '50\n2' }, RATES).content)).toMatchObject({
+      areaSqm: 50,
+    });
+    expect(parse(runEstimateTool({ areaSqm: '50 2' }, RATES).content)).toMatchObject({
+      areaSqm: 50,
+    });
+  });
+
   it('площади нет — ошибка, а не расчёт по выдуманной площади', () => {
     // «0x32» — не 50: Number() понимает шестнадцатеричную запись, разбор — нет.
     for (const input of [

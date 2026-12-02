@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_ANSWER_LENGTH, inventedNumbers, numbersIn, rejectReason } from './guard';
+import {
+  MAX_ANSWER_LENGTH,
+  inventedNumbers,
+  mentionsMoney,
+  numbersIn,
+  rejectReason,
+} from './guard';
 
 /**
  * Защита от выдумки — главная страховка всей затеи с ИИ: промпт модель может
@@ -70,5 +76,42 @@ describe('числа ответа модели', () => {
 
   it('предел длины ответа — 1000 символов, как в docs/CHAT.md §8.3', () => {
     expect(MAX_ANSWER_LENGTH).toBe(1000);
+  });
+});
+
+describe('сумма денег в ответе (дизайнерский пакет)', () => {
+  it.each([
+    '4 080 000 драм',
+    'от 60 000 за м²',
+    'примерно 3 млн драм',
+    'около 3 миллионов',
+    '1,5 млн',
+    'от 60 тысяч драм за м²',
+    '60 тыс. за метр',
+    'մոտ 60 հազար դրամ',
+    '3 միլիոն',
+    'about 3 million',
+    '60 thousand',
+    '60k per m²',
+    'от 60 драм',
+    '60 драмов',
+    '60 AMD',
+    'AMD 60',
+    '֏60',
+    '60 ֏',
+    '60 դրամ',
+    '60 dram',
+  ])('«%s» — сумма', (text) => {
+    expect(mentionsMoney(text)).toBe(true);
+  });
+
+  it.each([
+    'Дизайнерский проект на 80 м² считает сметчик за 2 рабочих дня.',
+    'Смету в драмах подготовит сметчик за 2 рабочих дня.',
+    'Предоплата 50 %, потолки от 3 м.',
+    'Объект 1000 м², 3 комнаты, 2 километра от центра.',
+    'Designer projects take 2 working days to quote.',
+  ])('«%s» — не сумма', (text) => {
+    expect(mentionsMoney(text)).toBe(false);
   });
 });

@@ -5,13 +5,9 @@ import type { PricingPublicService } from '@modules/pricing/public';
 import { DEFAULT_RATE_SET, type RateSet } from '@renovateam/pricing-core';
 import { CHAT_ENTRIES } from '../knowledge/entries';
 import { SITE_GUIDE } from '../knowledge/site-guide';
-import {
-  ChatLlmService,
-  MAX_TOOL_ROUNDS,
-  MIN_MONEY_AMOUNT,
-  TURN_DEADLINE_MS,
-} from './chat-llm.service';
+import { ChatLlmService, MAX_TOOL_ROUNDS, TURN_DEADLINE_MS } from './chat-llm.service';
 import { ESTIMATE_TOOL_NAME, OFF_TOPIC_TOOL_NAME } from './estimate-tool';
+import { MIN_MONEY_AMOUNT } from './guard';
 import { allFacts } from './prompt';
 import {
   LlmError,
@@ -346,6 +342,26 @@ describe('ответ моделью с калькулятором', () => {
       });
     });
 
+    // Каждое число этих ответов разрешено (3 и 60 есть в базе), и каждое
+    // меньше MIN_MONEY_AMOUNT: сумму выдаёт слово или валюта рядом с числом.
+    for (const answer of [
+      'Дизайнерский проект на 80 м² — примерно 3 млн драм.',
+      'Дизайнерский проект — от 60 тысяч драм за м².',
+      'Դիզայներական նախագիծը՝ մոտ 60 հազար դրամ մ²-ի համար։',
+      'A designer project is about 60k per m².',
+      'Дизайнерский проект — от 60 драм за м².',
+      'Designer project: from AMD 60 per m².',
+    ]) {
+      it(`сумма словом или с валютой — брак: «${answer}»`, async () => {
+        provider.then(callsEstimate({ areaSqm: 80, finishPackage: 'DESIGNER' })).then(text(answer));
+
+        expect(await ask('а если дизайнерский?', history)).toMatchObject({
+          status: 'FALLBACK',
+          reason: 'designer_amount',
+        });
+      });
+    }
+
     it('без сумм — ответ проходит, площадь суммой не считается', async () => {
       provider
         .then(callsEstimate({ areaSqm: 1000, finishPackage: 'DESIGNER' }))
@@ -391,8 +407,13 @@ describe('ответ моделью с калькулятором', () => {
     for (const line of lines) {
       expect(line).not.toContain('ФАКТЫ О КОМПАНИИ');
       expect(line).not.toContain('КАК УСТРОЕН САЙТ');
-      expect(line).not.toContain(SITE_GUIDE.slice(0, 40));
-      expect(line).not.toContain(price.slice(0, 40));
+      // Начало, середина и конец: утечка хвоста промпта не прошла бы мимо.
+      for (const secret of [SITE_GUIDE, price]) {
+        const middle = Math.floor(secret.length / 2);
+        expect(line).not.toContain(secret.slice(0, 40));
+        expect(line).not.toContain(secret.slice(middle, middle + 40));
+        expect(line).not.toContain(secret.slice(-40));
+      }
       expect(line).not.toContain('stub');
     }
   });
