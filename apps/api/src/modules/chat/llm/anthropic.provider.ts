@@ -1,4 +1,10 @@
-import { LlmError, type LlmProvider, type LlmRequest } from './provider';
+import {
+  LlmError,
+  type LlmContentBlock,
+  type LlmProvider,
+  type LlmRequest,
+  type LlmResponse,
+} from './provider';
 
 /** Единственный эндпоинт, который нам нужен. */
 export const ANTHROPIC_MESSAGES_URL = 'https://api.anthropic.com/v1/messages';
@@ -20,11 +26,21 @@ export const LLM_TIMEOUT_MS = 8000;
 /**
  * Предел длины ответа модели в токенах.
  *
- * Просим 2–4 предложения, но режем и сверху: армянское письмо дробится на
- * токены заметно мельче русского, поэтому запас трёхкратный. Ответ длиннее
- * ~800 символов всё равно забракует проверка (`guard.ts`).
+ * Claude Haiku 5.5 думает перед ответом (адаптивное мышление включено по
+ * умолчанию), и размышления входят в этот же предел: при 512 токенах модель
+ * могла исчерпать его размышлением и не дойти до ответа (`max_tokens`).
+ * Сам ответ — 2–5 предложений, его длину держит проверка (`guard.ts`).
  */
-export const LLM_MAX_TOKENS = 512;
+export const LLM_MAX_TOKENS = 2048;
+
+/**
+ * Насколько глубоко модель думает перед ответом.
+ *
+ * `low`: чат — короткие ответы по готовым фактам, а не задача на рассуждение;
+ * меньше размышлений — быстрее ответ посетителю и дешевле запрос. Модель
+ * сама решает, думать ли вообще, и на простых вопросах не думает.
+ */
+export const LLM_EFFORT = 'low';
 
 /**
  * Провайдер Anthropic на штатном `fetch`.
@@ -54,7 +70,7 @@ export class AnthropicProvider implements LlmProvider {
     private readonly model: string,
   ) {}
 
-  async complete(request: LlmRequest): Promise<string> {
+  async complete(request: LlmRequest): Promise<LlmResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), LLM_TIMEOUT_MS);
     try {
@@ -70,13 +86,7 @@ export class AnthropicProvider implements LlmProvider {
           `Anthropic: HTTP ${response.status}${detail}`,
         );
       }
-
-      const payload = await this.parse(response);
-      const text = extractText(payload);
-      if (text === null || text.trim() === '') {
-        throw new LlmError('empty', 'Anthropic: в ответе нет непустого блока type: "text"');
-      }
-      return text.trim();
+      return toResponse(await this.parse(response));
     } finally {
       clearTimeout(timer);
     }
@@ -94,8 +104,13 @@ export class AnthropicProvider implements LlmProvider {
         body: JSON.stringify({
           model: this.model,
           max_tokens: LLM_MAX_TOKENS,
-          system: request.system,
+          // Системный промпт — база знаний и справочник сайта, одинаковые для
+          // всех разговоров: помечаем его для кэша, и повторные запросы
+          // читают его из кэша — быстрее и в десять раз дешевле.
+          system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
           messages: request.messages,
+          tools: request.tools,
+          output_config: { effort: LLM_EFFORT },
         }),
         signal,
       });
@@ -151,21 +166,29 @@ export async function describeError(response: Response): Promise<string> {
 }
 
 /**
- * Текст из ответа Anthropic: первый блок `content` с `type: "text"`.
+ * Ответ Anthropic в виде, который понимает сервис: причина остановки и блоки.
  *
- * Разбор ручной и недоверчивый — это чужой JSON. Ни одного приведения типа
- * «на веру»: что не похоже на текстовый блок, то не текст, и провайдер
- * честно скажет `empty` вместо «undefined» в пузыре у посетителя.
+ * Разбор недоверчивый — это чужой JSON. Блоки, не похожие на объект с полем
+ * `type`, отбрасываются; остальные отдаются как есть, включая `thinking`:
+ * их обязаны вернуть модели без изменений вместе с результатом инструмента.
+ * Нет массива `content` — ответ считается испорченным (`malformed`).
  */
-export function extractText(payload: unknown): string | null {
-  if (typeof payload !== 'object' || payload === null) return null;
-  const content = (payload as { content?: unknown }).content;
-  if (!Array.isArray(content)) return null;
-
-  for (const block of content) {
-    if (typeof block !== 'object' || block === null) continue;
-    const { type, text } = block as { type?: unknown; text?: unknown };
-    if (type === 'text' && typeof text === 'string') return text;
+export function toResponse(payload: unknown): LlmResponse {
+  if (typeof payload !== 'object' || payload === null) {
+    throw new LlmError('malformed', 'Anthropic: тело ответа не объект');
   }
-  return null;
+  const { content, stop_reason: stopReason } = payload as {
+    content?: unknown;
+    stop_reason?: unknown;
+  };
+  if (!Array.isArray(content)) {
+    throw new LlmError('malformed', 'Anthropic: в ответе нет массива content');
+  }
+  const blocks = content.filter(
+    (block): block is LlmContentBlock =>
+      typeof block === 'object' &&
+      block !== null &&
+      typeof (block as { type?: unknown }).type === 'string',
+  );
+  return { stopReason: typeof stopReason === 'string' ? stopReason : 'unknown', content: blocks };
 }

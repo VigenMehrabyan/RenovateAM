@@ -10,9 +10,10 @@ import {
 } from '@modules/notifications/public';
 import { ChatRepository, type NewMessage } from './chat.repository';
 import { CHAT_ENTRIES, SERVICE_ENTRIES } from './knowledge/entries';
+import { OFF_TOPIC_REPLY } from './knowledge/site-guide';
 import type { Localized } from './knowledge/types';
 import { ChatLlmService, startOfUtcDay } from './llm/chat-llm.service';
-import { MAX_HISTORY, selectFacts } from './llm/prompt';
+import { MAX_HISTORY, allFacts } from './llm/prompt';
 import type { LlmMessage } from './llm/provider';
 import { normalizeArmenianPhone } from './phone';
 import { detectLocale } from './search/detect-locale';
@@ -63,6 +64,15 @@ const STORED_TEXT_LIMIT = 2000;
  * разговор — цена, объём работ, сроки, — и ни один не дублирует кнопку.
  */
 const STARTER_SUGGESTION_IDS = ['price_per_sqm', 'turnkey_scope', 'renovation_duration'];
+
+/** Тема ответа «не по теме» в `chat_messages.entry_id` и в ответе API. */
+export const OFF_TOPIC_ENTRY_ID = 'off_topic';
+
+/**
+ * Тема ответа, посчитанного калькулятором. Совпадает с темой базы
+ * «Посчитайте мне цену»: в аналитике это один и тот же запрос посетителя.
+ */
+export const ESTIMATE_ENTRY_ID = 'calculate_for_me';
 
 @Injectable()
 export class ChatService implements ChatPublicService {
@@ -293,11 +303,16 @@ export class ChatService implements ChatPublicService {
   /**
    * Ответ бота на сообщение посетителя и пометка, чем он получен.
    *
-   * Сначала считается детерминированный ответ — он же и каркас ответа API
-   * (тема, кнопки, подсказки), и запасной вариант. Затем, если ИИ включён,
-   * модель получает те же темы фактами и пробует сказать то же самое
-   * человеческим языком. Удачный ответ подменяет только `text`: кнопки под
-   * ответом и тема в истории остаются решением движка, а не модели.
+   * Сначала считается детерминированный ответ — он же каркас ответа API
+   * (тема, кнопки, подсказки) и запасной вариант. Затем, если ИИ включён,
+   * модель отвечает по всей нашей базе знаний и справочнику сайта, а цену
+   * считает калькулятором. Удачный ответ подменяет текст; кнопки остаются
+   * решением движка, кроме двух случаев, где движок о вопросе не знает:
+   *
+   * - модель посчитала вилку — под ответом «Посчитать цену» и «Оставить
+   *   заявку»: уточнить параметры на калькуляторе или отдать сметчику;
+   * - вопрос не по теме — фиксированная фраза и стартовые подсказки, чтобы
+   *   было видно, о чём спрашивать можно.
    *
    * Любой отказ модели — молчаливый: посетитель получает прежний ответ и
    * никогда не видит, что ИИ не сработал (§8).
@@ -310,22 +325,51 @@ export class ChatService implements ChatPublicService {
     const deterministic = this.answer(text, locale);
     if (!this.llm.enabled) return { reply: deterministic, source: 'KEYWORDS' };
 
-    const facts = selectFacts(text, CHAT_ENTRIES, locale);
     const [history, callsToday] = await Promise.all([
       this.repository.listRecentMessages(sessionId, MAX_HISTORY),
       this.repository.countModelCalls(startOfUtcDay(new Date())),
     ]);
-
     const outcome = await this.llm.answer({
       question: text,
       locale,
-      facts,
+      facts: allFacts(CHAT_ENTRIES, locale),
       history: history.map(toLlmMessage),
       callsToday,
     });
 
+    if (outcome.status === 'OFF_TOPIC') {
+      const replyLocale = outcome.language ? (outcome.language.toUpperCase() as Locale) : locale;
+      return {
+        reply: {
+          // Язык фразы называет модель: вопрос не по теме не содержит ключей
+          // базы, и определитель языка по ключам путает армянскую латиницу.
+          text: OFF_TOPIC_REPLY[localeKey(replyLocale)],
+          entryId: OFF_TOPIC_ENTRY_ID,
+          actions: [],
+          suggestions: this.topicSuggestions(replyLocale),
+          needsContacts: false,
+        },
+        source: 'MODEL',
+      };
+    }
     if (outcome.status === 'ANSWER') {
-      return { reply: { ...deterministic, text: outcome.text }, source: 'MODEL' };
+      if (outcome.usedEstimate) {
+        return {
+          reply: {
+            text: outcome.text,
+            entryId: ESTIMATE_ENTRY_ID,
+            actions: ['ESTIMATE', 'REQUEST'],
+            suggestions: [],
+            needsContacts: false,
+          },
+          source: 'MODEL',
+        };
+      }
+      // Переспрос движка («про А или про Б?») под прямым ответом модели
+      // выглядел бы вопросом невпопад: подсказки уточнения снимаются.
+      const suggestions =
+        deterministic.entryId === SERVICE_ENTRIES.clarify.id ? [] : deterministic.suggestions;
+      return { reply: { ...deterministic, text: outcome.text, suggestions }, source: 'MODEL' };
     }
     // MODEL_FAILED ставится только там, где запрос к модели действительно был:
     // по этой пометке считается дневной лимит, и отказ «лимит исчерпан» не

@@ -3,10 +3,11 @@ import {
   ANTHROPIC_MESSAGES_URL,
   ANTHROPIC_VERSION,
   AnthropicProvider,
+  LLM_EFFORT,
   LLM_MAX_TOKENS,
-  extractText,
+  toResponse,
 } from './anthropic.provider';
-import { LlmError } from './provider';
+import { LlmError, textOf, toolUsesOf } from './provider';
 
 /**
  * Провайдер Anthropic.
@@ -16,7 +17,18 @@ import { LlmError } from './provider';
  */
 describe('провайдер Anthropic', () => {
   const realFetch = globalThis.fetch;
-  const request = { system: 'инструкция', messages: [{ role: 'user' as const, content: 'цена?' }] };
+  const tools = [
+    {
+      name: 'calculate_estimate',
+      description: 'калькулятор',
+      input_schema: { type: 'object', properties: {} },
+    },
+  ];
+  const request = {
+    system: 'инструкция',
+    messages: [{ role: 'user' as const, content: 'цена?' }],
+    tools,
+  };
 
   afterEach(() => {
     globalThis.fetch = realFetch;
@@ -40,11 +52,18 @@ describe('провайдер Anthropic', () => {
     let seen: { url: string; init: RequestInit } | null = null;
     stubFetch((url, init) => {
       seen = { url, init };
-      return Promise.resolve(jsonResponse(200, { content: [{ type: 'text', text: 'ответ' }] }));
+      return Promise.resolve(
+        jsonResponse(200, { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ответ' }] }),
+      );
     });
 
-    const text = await new AnthropicProvider('secret-key', 'claude-haiku-5-5').complete(request);
-    expect(text).toBe('ответ');
+    const response = await new AnthropicProvider('secret-key', 'claude-haiku-5-5').complete(
+      request,
+    );
+    expect(response).toEqual({
+      stopReason: 'end_turn',
+      content: [{ type: 'text', text: 'ответ' }],
+    });
 
     const call = seen as unknown as { url: string; init: RequestInit };
     expect(call.url).toBe(ANTHROPIC_MESSAGES_URL);
@@ -61,9 +80,20 @@ describe('провайдер Anthropic', () => {
     expect(body).toEqual({
       model: 'claude-haiku-5-5',
       max_tokens: LLM_MAX_TOKENS,
-      system: 'инструкция',
+      // Системный промпт — база знаний, одинаковая для всех разговоров:
+      // помечен для кэша.
+      system: [{ type: 'text', text: 'инструкция', cache_control: { type: 'ephemeral' } }],
       messages: [{ role: 'user', content: 'цена?' }],
+      tools,
+      output_config: { effort: LLM_EFFORT },
     });
+    // Значения из docs/CHAT.md §8.2 — числами, а не константами кода: иначе
+    // смена константы прошла бы незамеченной.
+    expect(body.max_tokens).toBe(2048);
+    expect(body.output_config).toEqual({ effort: 'low' });
+    // Выбор инструмента оставлен модели: принудительный tool_choice
+    // отключает размышление перед вызовом.
+    expect('tool_choice' in body).toBe(false);
     // На свежих моделях temperature отвечает 400 — его не должно быть вовсе.
     expect('temperature' in body).toBe(false);
   });
@@ -135,31 +165,52 @@ describe('провайдер Anthropic', () => {
     expect((error as LlmError).reason).toBe('malformed');
   });
 
-  it('ответ без текстового блока — причина empty', async () => {
-    stubFetch(() => Promise.resolve(jsonResponse(200, { content: [{ type: 'thinking' }] })));
+  it('ответ без массива content — причина malformed', async () => {
+    stubFetch(() => Promise.resolve(jsonResponse(200, { stop_reason: 'end_turn' })));
 
     const error = await new AnthropicProvider('key', 'model').complete(request).catch((e) => e);
-    expect((error as LlmError).reason).toBe('empty');
+    expect((error as LlmError).reason).toBe('malformed');
   });
 
   describe('разбор ответа', () => {
-    it('берётся первый блок type: "text"', () => {
-      expect(
-        extractText({
-          content: [
-            { type: 'thinking', thinking: '…' },
-            { type: 'text', text: 'ответ' },
-          ],
-        }),
-      ).toBe('ответ');
+    it('блоки отдаются как есть, включая thinking с подписью: их возвращают модели без изменений', () => {
+      const thinking = { type: 'thinking', thinking: '', signature: 'sig-1' };
+      const response = toResponse({
+        stop_reason: 'tool_use',
+        content: [
+          thinking,
+          { type: 'tool_use', id: 'toolu_1', name: 'calculate_estimate', input: { areaSqm: 50 } },
+        ],
+      });
+
+      expect(response.stopReason).toBe('tool_use');
+      expect(response.content[0]).toEqual(thinking);
+      expect(toolUsesOf(response.content)).toEqual([
+        { id: 'toolu_1', name: 'calculate_estimate', input: { areaSqm: 50 } },
+      ]);
+    });
+
+    it('текст — все текстовые блоки подряд, thinking текстом не считается', () => {
+      const response = toResponse({
+        stop_reason: 'end_turn',
+        content: [
+          { type: 'thinking', thinking: 'рассуждение' },
+          { type: 'text', text: 'Первая часть. ' },
+          { type: 'text', text: 'Вторая.' },
+        ],
+      });
+      expect(textOf(response.content)).toBe('Первая часть. Вторая.');
     });
 
     it('чужая форма ответа не роняет разбор', () => {
-      expect(extractText(null)).toBeNull();
-      expect(extractText('строка')).toBeNull();
-      expect(extractText({})).toBeNull();
-      expect(extractText({ content: 'текст' })).toBeNull();
-      expect(extractText({ content: [null, 42, { type: 'text' }] })).toBeNull();
+      for (const payload of [null, 'строка', {}, { content: 'текст' }]) {
+        expect(() => toResponse(payload)).toThrow(LlmError);
+      }
+      const response = toResponse({ content: [null, 42, { type: 'text' }, { text: 'без типа' }] });
+      expect(response.stopReason).toBe('unknown');
+      expect(response.content).toEqual([{ type: 'text' }]);
+      expect(textOf(response.content)).toBe('');
+      expect(toolUsesOf([{ type: 'tool_use', name: 'без id' }])).toEqual([]);
     });
   });
 });

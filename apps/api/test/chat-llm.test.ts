@@ -1,10 +1,24 @@
 import { Logger } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DATABASE_AVAILABLE, createClient, createStaff, createTestContext, url } from './harness';
+import {
+  DATABASE_AVAILABLE,
+  createClient,
+  createStaff,
+  createTestContext,
+  seedRates,
+  url,
+} from './harness';
 import { UserRole } from '../src/generated/prisma/enums';
 import { CHAT_ENTRIES } from '../src/modules/chat/knowledge/entries';
+import { OFF_TOPIC_REPLY, SITE_GUIDE } from '../src/modules/chat/knowledge/site-guide';
+import { ESTIMATE_TOOL_NAME, OFF_TOPIC_TOOL_NAME } from '../src/modules/chat/llm/estimate-tool';
 import { CHAT_LLM_PROVIDER, LlmError } from '../src/modules/chat/llm/provider';
-import type { LlmProvider, LlmRequest } from '../src/modules/chat/llm/provider';
+import type {
+  LlmContentBlock,
+  LlmProvider,
+  LlmRequest,
+  LlmResponse,
+} from '../src/modules/chat/llm/provider';
 import type { TestContext } from './harness';
 
 /**
@@ -30,28 +44,56 @@ interface Reply {
   needsContacts: boolean;
 }
 
-/** Провайдер-заглушка: запоминает запросы и отвечает тем, что ему велели. */
+/**
+ * Провайдер-заглушка: запоминает запросы (копией на момент вызова — сервис
+ * дописывает историю в тот же объект) и отвечает тем, что ему велели.
+ * `script` задаёт очередь ответов для разговора с вызовом инструмента.
+ */
 class StubProvider implements LlmProvider {
   readonly requests: LlmRequest[] = [];
-  behaviour: (request: LlmRequest) => Promise<string> = () =>
+  private queue: LlmResponse[] = [];
+  behaviour: (request: LlmRequest) => Promise<LlmResponse> = () =>
     Promise.reject(new Error('поведение заглушки не задано'));
 
-  async complete(request: LlmRequest): Promise<string> {
-    this.requests.push(request);
+  async complete(request: LlmRequest): Promise<LlmResponse> {
+    this.requests.push(structuredClone(request));
+    const scripted = this.queue.shift();
+    if (scripted) return scripted;
     return this.behaviour(request);
   }
 
   answers(text: string): void {
-    this.behaviour = () => Promise.resolve(text);
+    this.queue = [];
+    this.behaviour = () => Promise.resolve(textResponse(text));
+  }
+
+  script(...responses: LlmResponse[]): void {
+    this.queue = [...responses];
   }
 
   fails(error: Error): void {
+    this.queue = [];
     this.behaviour = () => Promise.reject(error);
   }
 
   clear(): void {
     this.requests.length = 0;
+    this.queue = [];
   }
+}
+
+function textResponse(text: string): LlmResponse {
+  return { stopReason: 'end_turn', content: [{ type: 'text', text }] };
+}
+
+function toolCall(name: string, input: Record<string, unknown>, id = 'toolu_1'): LlmResponse {
+  return {
+    stopReason: 'tool_use',
+    content: [
+      { type: 'thinking', thinking: '', signature: `sig-${id}` },
+      { type: 'tool_use', id, name, input },
+    ],
+  };
 }
 
 /** Переменные окружения ставятся до сборки графа: конфигурация читается один раз. */
@@ -172,24 +214,142 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     ]);
   });
 
-  it('промпт содержит отобранные факты и не содержит лишних тем', async () => {
+  it('промпт содержит всю базу знаний и справочник сайта', async () => {
     const sessionId = await startSession();
     await sendMessage(sessionId, PRICE_QUESTION);
 
     const request = provider.requests[0]!;
-    expect(request.system).toContain(PRICE_ENTRY?.answer.ru as string);
-    expect(request.system).toContain('ФАКТЫ');
-
-    // Тема про гарантию к вопросу о цене не относится — её текста в промпте
-    // быть не должно, иначе модель отвечает по всей базе.
-    const warranty = CHAT_ENTRIES.find((entry) => entry.id === 'warranty');
-    expect(warranty).toBeDefined();
-    expect(request.system).not.toContain(warranty?.answer.ru as string);
+    // Вся база, а не темы, найденные по ключевым словам: гарантия к вопросу
+    // о цене не относится, но модель отвечает свободно и должна её знать.
+    for (const entry of CHAT_ENTRIES) {
+      expect(request.system, entry.id).toContain(entry.answer.ru);
+    }
+    expect(request.system).toContain(SITE_GUIDE);
+    expect(request.tools.map((tool) => tool.name)).toEqual([
+      ESTIMATE_TOOL_NAME,
+      OFF_TOPIC_TOOL_NAME,
+    ]);
 
     // Последняя реплика — вопрос посетителя, первая — он же: приветствие бота
     // в начало контекста не попадает.
     expect(request.messages.at(-1)).toEqual({ role: 'user', content: PRICE_QUESTION });
     expect(request.messages[0]!.role).toBe('user');
+  });
+
+  // --- калькулятор и «не по теме» -----------------------------------------
+
+  it('«50 квадратов»: вилка от калькулятора по ставкам из базы, кнопки на калькулятор и заявку', async () => {
+    // Ставка в базе не заводская: так видно, что чат считает по базе, а не
+    // по умолчаниям pricing-core. 50 × 70 000 = 3 500 000 → 2 975 000 … 4 025 000.
+    await seedRates(context.db, { base_rate_amd: 70_000 });
+    const answer =
+      'Для квартиры 50 м² под ключ ориентир — от 2 975 000 до 4 025 000 драм. Это примерная ' +
+      'оценка: если у вас дом или вторичка, скажите — пересчитаю точнее.';
+    provider.script(toolCall(ESTIMATE_TOOL_NAME, { areaSqm: 50 }), textResponse(answer));
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'примерно 50 квадратов');
+
+    expect(reply.text).toBe(answer);
+    expect(reply.entryId).toBe('calculate_for_me');
+    expect(reply.actions).toEqual(['ESTIMATE', 'REQUEST']);
+    expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('MODEL');
+
+    // Модели ушёл результат калькулятора, посчитанный по ставке из базы.
+    const results = provider.requests[1]!.messages.at(-1)!.content as LlmContentBlock[];
+    expect(JSON.parse(results[0]!.content as string)).toMatchObject({
+      status: 'OK',
+      amountMinAmd: 2_975_000,
+      amountMaxAmd: 4_025_000,
+    });
+  });
+
+  it('сумма по заводской ставке при другой ставке в базе — выдумка: ответ бракуется', async () => {
+    // Модель «по памяти» назвала вилку по 60 000, а калькулятор считал по 70 000.
+    await seedRates(context.db, { base_rate_amd: 70_000 });
+    const warn = spyOnWarn();
+    provider.script(
+      toolCall(ESTIMATE_TOOL_NAME, { areaSqm: 50 }),
+      textResponse('Ориентир — от 2 550 000 до 3 450 000 драм.'),
+    );
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'примерно 50 квадратов');
+
+    expect(reply.text).not.toContain('2 550 000');
+    expect(fallbackLog(warn)).toContain('llm_fallback reason=numbers');
+    expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('MODEL_FAILED');
+  });
+
+  it('не по теме: фиксированная фраза, подсказки тем, а модель зовётся один раз', async () => {
+    provider.script({
+      stopReason: 'tool_use',
+      content: [{ type: 'tool_use', id: 'toolu_w', name: OFF_TOPIC_TOOL_NAME, input: {} }],
+    });
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'какая завтра погода');
+
+    expect(reply.text).toBe(OFF_TOPIC_REPLY.ru);
+    expect(reply.text.startsWith('Данный запрос не по теме')).toBe(true);
+    expect(reply.entryId).toBe('off_topic');
+    expect(reply.actions).toEqual([]);
+    expect(reply.suggestions.length).toBeGreaterThan(0);
+    expect(provider.requests).toHaveLength(1);
+    expect((await storedMessages(sessionId)).at(-1)!.answer_source).toBe('MODEL');
+  });
+
+  it('армянский латиницей в русской сессии — фраза на армянском: язык называет модель', async () => {
+    provider.script({
+      stopReason: 'tool_use',
+      content: [
+        { type: 'tool_use', id: 'toolu_lat', name: OFF_TOPIC_TOOL_NAME, input: { language: 'hy' } },
+      ],
+    });
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'vaghy inch exanak klini?');
+
+    expect(reply.text).toBe(OFF_TOPIC_REPLY.hy);
+  });
+
+  it('ставок в базе нет — посетитель получает ответ, а не 500, и вопрос сохранён', async () => {
+    await context.db.query(`UPDATE "rate_versions" SET "is_active" = FALSE`);
+    const answer = 'Сейчас посчитать не получится — нажмите «Позвать человека».';
+    provider.script(toolCall(ESTIMATE_TOOL_NAME, { areaSqm: 50 }), textResponse(answer));
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'примерно 50 квадратов');
+
+    expect(reply.text).toBe(answer);
+    expect(reply.actions).not.toContain('ESTIMATE');
+    const messages = await storedMessages(sessionId);
+    expect(messages.map((row) => row.role)).toEqual(['BOT', 'VISITOR', 'BOT']);
+    expect(messages[1]!.text).toBe('примерно 50 квадратов');
+  });
+
+  it('прямой ответ модели снимает подсказки переспроса движка', async () => {
+    // На «сколько стоит под ключ» движок переспрашивает «цена или под ключ?»;
+    // модель ответила прямо — кнопки-варианты под ответом были бы невпопад.
+    provider.answers('Под ключ базовая ставка — 60 000 драм за м², итог зависит от параметров.');
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'сколько стоит под ключ');
+
+    expect(reply.entryId).toBe('clarify');
+    expect(reply.suggestions).toEqual([]);
+  });
+
+  it('не по теме по-армянски — фраза на армянском', async () => {
+    provider.script({
+      stopReason: 'tool_use',
+      content: [{ type: 'tool_use', id: 'toolu_h', name: OFF_TOPIC_TOOL_NAME, input: {} }],
+    });
+
+    const sessionId = await startSession();
+    const reply = await sendMessage(sessionId, 'ինչ եղանակ է վաղը');
+
+    expect(reply.text).toBe(OFF_TOPIC_REPLY.hy);
   });
 
   it('разговор уходит модели для связности: предыдущие реплики видны', async () => {
@@ -297,7 +457,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('чат-бот: ответы моделью
     expect(fallbackLog(warn)).toContain('llm_fallback reason=error');
   });
 
-  it('вопрос мимо ключевых слов всё равно доходит до модели с опорными темами', async () => {
+  it('вопрос мимо ключевых слов всё равно доходит до модели вместе с нужной темой', async () => {
     // Поиск по ключевым словам «Гюмри» не знает, но ответ у компании есть —
     // работаем по всей Армении. Раньше такой вопрос получал служебное «не
     // понял», хотя именно ради таких случаев модель и подключали.

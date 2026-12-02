@@ -67,4 +67,8 @@ describe('числа ответа модели', () => {
       expect(rejectReason('Ставка 60 000 драм, сделаем за 14 дней.', facts)).toBe('numbers');
     });
   });
+
+  it('предел длины ответа — 1000 символов, как в docs/CHAT.md §8.3', () => {
+    expect(MAX_ANSWER_LENGTH).toBe(1000);
+  });
 });

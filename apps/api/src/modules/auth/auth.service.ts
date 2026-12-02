@@ -21,7 +21,7 @@ import type { AuthPublicService, PublicUser } from './public';
 /** Стоимость bcrypt. MVP требует ≥10. */
 const BCRYPT_COST = 12;
 /** Срок жизни ссылки верификации — 24 часа (US-2). */
-const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 /**
  * Срок жизни ссылки восстановления пароля — 60 минут (US-10).
  *
@@ -32,11 +32,11 @@ const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
  * задерживает доставку. 60 минут закрывают обычную задержку и оставляют окно
  * в пределах одного сеанса работы с почтой.
  */
-const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+export const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 /** Повторная отправка письма — не чаще раза в 60 секунд (US-2). */
 export const RESEND_COOLDOWN_MS = 60 * 1000;
 /** Суточный потолок писем на пользователя: защита от использования как ретранслятора. */
-const RESEND_DAILY_LIMIT = 10;
+export const RESEND_DAILY_LIMIT = 10;
 
 export interface TokenPair {
   accessToken: string;

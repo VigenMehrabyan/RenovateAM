@@ -1,5 +1,6 @@
 import { Logger, Module } from '@nestjs/common';
 import { CONFIG, type AppConfig } from '@config';
+import { PricingModule } from '@modules/pricing/pricing.module';
 import { ChatAdminController } from './chat-admin.controller';
 import { ChatController } from './chat.controller';
 import { ChatRepository } from './chat.repository';
@@ -21,6 +22,8 @@ import { CHAT_PUBLIC_SERVICE } from './public';
  * в остальных модулях.
  */
 @Module({
+  // Ставки калькулятора — через публичный сервис модуля pricing (§8.6).
+  imports: [PricingModule],
   controllers: [ChatController, ChatAdminController],
   providers: [
     ChatService,
