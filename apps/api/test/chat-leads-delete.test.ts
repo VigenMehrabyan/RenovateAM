@@ -9,6 +9,7 @@ import {
   type TestUser,
 } from './harness';
 import { UserRole } from '../src/generated/prisma/enums';
+import { vi } from 'vitest';
 import { ChatRepository } from '../src/modules/chat/chat.repository';
 import { startOfUtcDay } from '../src/modules/chat/llm/chat-llm.service';
 
@@ -179,6 +180,30 @@ describe.skipIf(!DATABASE_AVAILABLE)('удаление лидов чата (ин
     await bulk('delete', { filter: {}, expectedTotal: 1 }).expect(200);
     expect(await sessionExists(fresh)).toBe(false);
     expect(await sessionExists(anonymous)).toBe(true);
+  });
+
+  it('список лидов фиксируется в момент сверки: лид, появившийся до чтения списка, даёт 409 и не удаляется', async () => {
+    const first = await newLead();
+    const repository = context.app.get(ChatRepository);
+    const original = repository.listLeadIds.bind(repository);
+    let late = '';
+    const spy = vi.spyOn(repository, 'listLeadIds').mockImplementation(async (...args) => {
+      const { rows } = await context.db.query<{ id: string }>(
+        `INSERT INTO "chat_sessions" ("id","locale","lead_captured_at","last_message_at","created_at")
+         VALUES (gen_random_uuid(), 'RU', now(), now(), now()) RETURNING "id"`,
+      );
+      late = rows[0]!.id;
+      return original(...args);
+    });
+    try {
+      const response = await bulk('delete', { filter: {}, expectedTotal: 1 }).expect(409);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(response.body.error.details).toEqual([{ field: 'total', code: 'MISMATCH', value: 2 }]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await sessionExists(first)).toBe(true);
+    expect(await sessionExists(late)).toBe(true);
   });
 
   it('посетитель пишет в разговор, удалённый в этот момент: 404 CHAT_SESSION_NOT_FOUND, не 500 (К-П4.9)', async () => {

@@ -705,9 +705,17 @@ export class RequestsService implements RequestsPublicService {
    */
   private async resolveSelection(selection: RequestsSelection): Promise<string[]> {
     if ('ids' in selection) return selection.ids;
-    const total = await this.repository.countScope(selection.filter);
+    // Один запрос: по этому же списку и сверка, и выполнение. Запись,
+    // появившаяся после чтения списка, в операцию не попадёт. На один
+    // больше предела, чтобы понять «слишком много», не читая всё.
+    const ids = await this.repository.listScopeIds(selection.filter, BULK_MAX_BY_FILTER + 1);
+    // Точное число нужно только для текста ошибки: выполнения в этой ветке нет.
+    const total =
+      ids.length > BULK_MAX_BY_FILTER
+        ? await this.repository.countScope(selection.filter)
+        : ids.length;
     assertSelectionMatches(total, selection.expectedTotal);
-    return this.repository.listScopeIds(selection.filter, BULK_MAX_BY_FILTER);
+    return ids;
   }
 
   private async archiveOrRestoreOne(

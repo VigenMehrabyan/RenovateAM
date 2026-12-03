@@ -326,10 +326,9 @@ export class RequestsRepository {
     return this.prisma.$transaction(async (tx) => {
       const { count } = await tx.request.updateMany({
         where: { id: params.requestId, status: params.from },
-        data: {
-          status: params.to,
-          ...(params.comment !== null ? { comment: params.comment } : {}),
-        },
+        // requests.comment принадлежит клиенту (его комментарий к заявке) и
+        // сменой статуса не трогается: комментарий перехода живёт в status_log.
+        data: { status: params.to },
       });
       if (count === 0) return null;
 

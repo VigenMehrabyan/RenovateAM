@@ -14,6 +14,7 @@ import {
   type TestUser,
 } from './harness';
 import { UserRole } from '../src/generated/prisma/enums';
+import { RequestsRepository } from '../src/modules/requests/requests.repository';
 
 /**
  * Архив, возврат, удаление заявок и предпросмотр выбора
@@ -809,6 +810,29 @@ describe.skipIf(!DATABASE_AVAILABLE)('архив и удаление заяво�
       }
       const { rows } = await context.db.query('SELECT "archived_at" FROM "requests"');
       expect(rows).toEqual([{ archived_at: null }, { archived_at: null }]);
+    });
+
+    it('список фиксируется в момент сверки: заявка, появившаяся до чтения списка, даёт 409, а не попадает в операцию (План Р-7)', async () => {
+      await newRequest();
+      await newRequest();
+      const repository = context.app.get(RequestsRepository);
+      const original = repository.listScopeIds.bind(repository);
+      // Новая заявка появляется ровно между «посчитали» и «прочитали список»:
+      // при двух запросах её бы заархивировали, хотя админ видел только две.
+      const spy = vi.spyOn(repository, 'listScopeIds').mockImplementation(async (...args) => {
+        await insertRequests(1);
+        return original(...args);
+      });
+      const response = await bulk('archive', {
+        filter: { archived: false },
+        expectedTotal: 2,
+      }).expect(409);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(response.body.error.details).toEqual([{ field: 'total', code: 'MISMATCH', value: 3 }]);
+      const { rows } = await context.db.query(
+        'SELECT 1 FROM "requests" WHERE "archived_at" IS NOT NULL',
+      );
+      expect(rows).toHaveLength(0);
     });
 
     it('больше 500 по фильтру: 422 SELECTION_TOO_LARGE, ничего не изменено; предпросмотр отвечает (К-П2.28)', async () => {

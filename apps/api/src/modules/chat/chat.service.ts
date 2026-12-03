@@ -324,9 +324,14 @@ export class ChatService implements ChatPublicService {
     if ('ids' in selection) {
       ids = selection.ids;
     } else {
-      const total = await this.repository.countLeads(selection.filter.handled);
+      // Один запрос для сверки и выполнения (план Р-7): лид, появившийся
+      // после чтения списка, в операцию не попадёт.
+      ids = await this.repository.listLeadIds(selection.filter.handled, BULK_MAX_BY_FILTER + 1);
+      const total =
+        ids.length > BULK_MAX_BY_FILTER
+          ? await this.repository.countLeads(selection.filter.handled)
+          : ids.length;
       assertSelectionMatches(total, selection.expectedTotal);
-      ids = await this.repository.listLeadIds(selection.filter.handled, BULK_MAX_BY_FILTER);
     }
     const operationId = randomUUID();
 

@@ -1,7 +1,7 @@
 # Эксплуатация RenovateAM
 
 Как это развёрнуто, чем управляется и что делать, когда сломалось.
-Версия от 1 декабря 2026.
+Версия от 3 декабря 2026.
 
 ---
 
@@ -45,6 +45,32 @@ DNS у name.am: `A` на Netlify, `CNAME www` на `renovateam.netlify.app`,
 Если деплой не стартовал после пуша — Railway потерял связь с GitHub,
 см. `docs/INCIDENTS.md`, раздел «Railway перестал слышать GitHub».
 
+Миграции применяет `apps/api/prisma/apply-migrations.ts`: каждый файл в своей
+транзакции, отметка в таблице `_migrations`, в лог деплоя строка
+`применена миграция <имя>`, в конце `миграции применены`. Если миграция упала,
+деплой не стартует, а прежний контейнер продолжает работать.
+
+### Миграция 0007 (архив, удаление, журнал действий)
+
+`0007_admin_archive_delete` применяется тем же `preDeployCommand`
+автоматически, руками ничего не запускать. Что она делает:
+
+- `requests.archived_at`, `requests.archived_by_id` (nullable, FK на `users`);
+- `status_log.is_manual` (`DEFAULT FALSE`);
+- типы `AdminActionType`, `AdminActionTarget`, таблица `admin_actions`;
+- таблица `chat_deleted_model_calls`.
+
+Ни одна существующая строка не меняется, все шаги идемпотентны
+(`IF NOT EXISTS`). Обратная совместимость проверена: код предыдущей версии на
+новой схеме прошёл у `qa` 535 тестов из 535. Поэтому откат кода не требует
+отката схемы (см. §7).
+
+Перед выкаткой, в которой появляется необратимое удаление, нужна резервная
+копия базы (§8). Сайт и сервер выкатываются одним пушем: новый сайт со
+старым сервером не работает, пока Railway собирается (около минуты),
+админка может показывать ошибки. Проверять начинают, когда оба деплоя
+зелёные.
+
 ## 3. Переменные окружения (сервис RenovateAM)
 
 | Переменная | Назначение | Замечание |
@@ -82,6 +108,12 @@ Railway → сервис → Deployments → View logs, либо через MCP 
   указана причина и ответ Anthropic;
 - `CHAT_LEAD` — лид из чата: видно, ушло ли письмо и сообщение в Telegram;
 - `EMAIL_DELIVERY_FAILED` — отказ почтового канала.
+- `request_storage_cleanup_failed`: заявка удалена, но часть её файлов
+  осталась в R2 (подробнее §9);
+- `admin_audit_write_failed`: действие администратора выполнено, а строка
+  журнала не записалась (подробнее §9);
+- `request_deleted`, `chat_lead_deleted`, `request_bulk_item_failed`,
+  `chat_lead_delete_failed`: удаление заявок и лидов, по строке на запись.
 
 ## 5. Ключи: как менять
 
@@ -126,9 +158,150 @@ Railway → сервис → Deployments → View logs, либо через MCP 
 
 - **Откат деплоя**: Railway → Deployments → на предыдущем ⋮ → Rollback.
   Фронтенд откатывается так же в Netlify.
-- **База**: у сервиса Postgres есть резервные копии и восстановление на момент
-  времени (Railway → Postgres → Backups).
+- **База**: на 3 декабря 2026 у тома `postgres-volume` нет ни одной резервной
+  копии и нет расписания (проверено через Railway MCP). Восстановления на
+  момент времени тоже нет. Как сделать копию, §8.
+- **Откат выкатки 0007** (архив, удаление, права): Railway, Deployments, на
+  предыдущем успешном деплое меню, Rollback, и тут же Netlify, Deploys,
+  предыдущий деплой, Publish deploy (сайт и сервер откатываются вместе).
+  Схему не трогать: старый код на ней работает, а `db:setup` старого
+  деплоя миграцию 0007 не видит и пропускает. После отката: архивные заявки
+  снова видны в общей очереди (старый код не знает `archived_at`, признак
+  остаётся в базе и вернётся при новой выкатке); журнал действий не
+  пишется; дневной лимит модели не учитывает обращения удалённых разговоров.
+  Удалённые заявки и лиды откат не возвращает, только восстановление из
+  копии.
 - **Чат**: `CHAT_LLM_ENABLED=false` возвращает ответы по ключевым словам, не
   трогая остального.
 - **Файлы**: `STORAGE_DRIVER` в проде менять нельзя — код специально падает на
   старте, если в production стоит `memory`.
+
+## 8. Резервная копия базы
+
+Состояние на 3 декабря 2026: том `postgres-volume` (сервис Postgres, 500 МБ),
+резервных копий 0, расписаний 0. Публичного TCP-адреса у базы нет.
+
+**Снимок тома** (Railway, Postgres, вкладка Backups, New backup; или через
+MCP `create-service-backup` с проектом, сервисом Postgres
+`c5b97f45-70c5-4ecc-a1ad-8a9b239366fb` и окружением production). Ручные
+копии и расписание (`DAILY`, `WEEKLY`, `MONTHLY`) есть только на тарифе Pro;
+на Hobby Railway откажет. Восстановление снимка заменяет том целиком: всё,
+что записано после снимка, пропадёт.
+
+**Логический дамп** (на любом тарифе; удобнее, если надо вернуть одну
+удалённую заявку, а не всю базу). Через Railway CLI войти в контейнер
+Postgres:
+
+```
+railway ssh --project d3fca393-258a-4640-b597-831181fc4cda \
+  --environment 38e813ef-3a5d-472a-a974-3f289b534fb4 \
+  --service c5b97f45-70c5-4ecc-a1ad-8a9b239366fb
+```
+
+и внутри:
+
+```
+psql -U "$PGUSER" -d "$PGDATABASE" -c "SELECT pg_size_pretty(pg_database_size(current_database()))"
+pg_dump -U "$PGUSER" -d "$PGDATABASE" -Fc -f /var/lib/postgresql/data/backup-YYYY-MM-DD.dump
+ls -la /var/lib/postgresql/data/backup-*.dump
+```
+
+Дамп лежит на том же томе: от удаления строк он спасает, от потери тома нет.
+Пароль не печатать и в файлы не писать: `$PGUSER`, `$PGDATABASE` и пароль
+контейнер берёт из своих переменных.
+
+## 9. Админка: журнал действий, удаление, лимит модели
+
+### Журнал действий `admin_actions`
+
+Одна строка на каждую **выполненную** запись массовой операции (пропущенные
+и неудавшиеся не пишутся). Действия: `REQUEST_ARCHIVE`, `REQUEST_RESTORE`
+(в том числе автовозврат по сообщению клиента, `details.reason =
+"CLIENT_MESSAGE"`, актор клиент), `REQUEST_DELETE`, `REQUEST_STATUS_MANUAL`,
+`CHAT_LEAD_DELETE`. Поля: кто (`actor_id`, `actor_role` на момент действия),
+что, над чем (`target_type`, `target_id`, `target_number`), операция
+(`operation_id`, `operation_size`), `details` (статусы, числа, коды).
+`target_id` без внешнего ключа: строка переживает удаление объекта.
+
+Контактов клиента в журнале нет и быть не должно: ни имени, ни телефона,
+ни почты, ни адреса, ни переписки. Единственный текст клиента: снятое
+решение по смете в `details.decision` при ручном выходе из «Принята» или
+«Отклонена». Его не копировать за пределы базы.
+
+Где выполнять SQL: Railway, сервис Postgres, вкладка Data (запросы к базе),
+или `psql` внутри контейнера (§8). Последние действия, имя показывается
+только у сотрудников:
+
+```sql
+SELECT a.created_at, a.action, a.target_type, a.target_number, a.target_id,
+       a.actor_role,
+       CASE WHEN a.actor_role <> 'CLIENT' THEN u.full_name END AS staff_name,
+       a.operation_id, a.operation_size, a.details
+  FROM admin_actions a
+  LEFT JOIN users u ON u.id = a.actor_id
+ ORDER BY a.created_at DESC
+ LIMIT 50;
+```
+
+История одной заявки: `WHERE a.target_type = 'REQUEST' AND a.target_number = 123`.
+Одна массовая операция: `WHERE a.operation_id = '<uuid>'`.
+
+### `event=request_storage_cleanup_failed`
+
+Строка `error`: `request=<id> number=<n> failed=<k> keys=<ключи> error=<текст R2>`.
+Заявка из базы удалена (в отчёте `DONE`, `filesNotDeleted = k`), а `k`
+объектов в R2 остались сиротами. Что делать: прочитать `error` (это ответ
+R2 дословно; `SignatureDoesNotMatch` или `AccessDenied` значит ключи R2,
+см. `INCIDENTS.md`), починить причину и удалить перечисленные ключи в
+Cloudflare, R2, бакет `renovateam-files`. Сама заявка уже удалена, повтор
+операции её не найдёт.
+
+Тишина в логе не доказывает удаление: R2, как и S3, отвечает успехом на
+удаление несуществующего ключа. Проверка в бою: до удаления получить ссылку
+на файл заявки, после удаления открыть её в течение 15 минут, должно быть
+`404 NoSuchKey`.
+
+### `event=admin_audit_write_failed`
+
+Строка `error`: `entry=<JSON записи> error=<текст базы>`. Действие уже
+выполнено и закоммичено (заявка удалена, статус сменён), а строка журнала
+не записалась. Администратору ошибка не показывается. Что делать: прочитать
+`error`, починить причину, восстановить строку из JSON:
+
+```sql
+INSERT INTO admin_actions (id, actor_id, actor_role, action, target_type,
+       target_id, target_number, operation_id, operation_size, details, created_at)
+VALUES (gen_random_uuid(), '<actorId>', '<actorRole>', '<action>', '<targetType>',
+        '<targetId>', <targetNumber или NULL>, '<operationId>', <operationSize>,
+        '<details как JSON>'::jsonb, '<время строки лога>');
+```
+
+### Дневной лимит модели и `chat_deleted_model_calls`
+
+Лимит (`CHAT_LLM_DAILY_LIMIT`, по умолчанию 300) считается по сообщениям чата
+с `answer_source` `MODEL` или `MODEL_FAILED` за сутки UTC. Удаление лида
+стёрло бы эти сообщения и вернуло бы деньги в лимит, поэтому при удалении
+обращения разговора переносятся в `chat_deleted_model_calls` (`day`,
+`calls`) в той же транзакции, а подсчёт складывает обе величины. Расход за
+сегодня:
+
+```sql
+SELECT
+  (SELECT COUNT(*) FROM chat_messages
+    WHERE answer_source IN ('MODEL', 'MODEL_FAILED')
+      AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') AS live,
+  (SELECT COALESCE(SUM(calls), 0) FROM chat_deleted_model_calls
+    WHERE day = (now() AT TIME ZONE 'UTC')::date) AS deleted;
+```
+
+Сумма `live + deleted` до и после удаления лида одинакова. Таблицу руками не
+править и не чистить.
+
+### Права
+
+Права вычисляются по роли из access-токена (`/auth/me` отдаёт
+`permissions`). Роль в токен попадает при входе и при обновлении токена
+(раз в 15 минут, `ACCESS_TOKEN_TTL` в проде не задан). Значит, после смены
+роли в базе новая роль начинает действовать после повторного входа, а старая
+может жить до 15 минут.
+

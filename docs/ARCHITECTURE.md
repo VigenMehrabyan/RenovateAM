@@ -514,7 +514,7 @@ CREATE UNIQUE INDEX rate_versions_single_active
 | `status` | enum RequestStatus | default `NEW` |
 | `address` | varchar(500) | not null — **адрес объекта**, принадлежит заявке |
 | `needs_manual` | bool | снапшот маршрутизации |
-| `comment` | varchar(2000) | комментарий клиента / сметчика |
+| `comment` | varchar(2000) | комментарий клиента к заявке; смена статуса его не трогает, комментарий перехода в `status_log.comment` |
 | `created_at`, `updated_at` | timestamptz | |
 | `archived_at` | timestamptz? | признак архива; null = «активная» (миграция 0007) |
 | `archived_by_id` | uuid? | кто заархивировал, FK на users, set null; CHECK: не задан без `archived_at` |

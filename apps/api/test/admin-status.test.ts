@@ -414,4 +414,43 @@ describe.skipIf(!DATABASE_AVAILABLE)('смена статуса админист
     expect(after.rows[0]).toEqual(before.rows[0]);
     expect(before.rows[0]!.archived_by_id).toBe(admin.id);
   });
+
+  it('смена статуса не затирает комментарий клиента к заявке; комментарий перехода в журнале и в письме', async () => {
+    const response = await context
+      .http()
+      .post(url('/requests'))
+      .set(auth(client))
+      .send({ address: ADDRESS, comment: 'Ремонт после затопления' })
+      .expect(201);
+    const requestId = response.body.id as string;
+    context.mail.clear();
+
+    await change(estimator, requestId, { to: 'NEEDS_INFO', comment: 'Пришлите план БТИ' }).expect(
+      200,
+    );
+    await change(admin, requestId, { to: 'ACCEPTED', comment: 'по телефону' }).expect(200);
+
+    const { rows } = await context.db.query<{ comment: string | null }>(
+      'SELECT "comment" FROM "requests" WHERE "id" = $1',
+      [requestId],
+    );
+    expect(rows[0]!.comment).toBe('Ремонт после затопления');
+
+    const own = await context
+      .http()
+      .get(url(`/requests/${requestId}`))
+      .set(auth(client))
+      .expect(200);
+    expect(own.body.comment).toBe('Ремонт после затопления');
+    expect(own.body.statusLog.map((entry: { comment: string | null }) => entry.comment)).toEqual([
+      null,
+      'Пришлите план БТИ',
+      'по телефону',
+    ]);
+
+    const letter = context.mail.lastTo(client.email);
+    expect(letter?.type).toBe('REQUEST_NEEDS_INFO');
+    expect(letter?.text).toContain('Пришлите план БТИ');
+    expect(letter?.text).not.toContain('Ремонт после затопления');
+  });
 });

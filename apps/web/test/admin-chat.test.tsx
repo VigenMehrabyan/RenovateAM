@@ -321,6 +321,9 @@ describe('лиды: удаление', () => {
     const field = await within(dialog).findByLabelText(
       'Чтобы подтвердить, введите число удаляемых лидов: 21',
     );
+    // Фокус при открытии на «Отмена», а не в поле ввода числа.
+    expect(within(dialog).getByRole('button', { name: 'Отмена' })).toHaveFocus();
+    expect(field).not.toHaveFocus();
     await userEvent.type(field, '21');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Удалить навсегда' }));
     expect(await screen.findByText('Удалено: 21.')).toBeInTheDocument();

@@ -312,7 +312,8 @@ model Request {
   /// Адрес объекта. Принадлежит заявке, а не профилю: объектов у клиента может быть несколько.
   address         String        @db.VarChar(500)
   needsManual     Boolean       @default(false) @map("needs_manual")
-  /// Комментарий клиента при создании либо сметчика при статусе NEEDS_INFO.
+  /// Комментарий клиента при создании. Сменой статуса не перезаписывается:
+  /// комментарий перехода живёт в status_log.comment.
   comment         String?       @db.VarChar(2000)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)

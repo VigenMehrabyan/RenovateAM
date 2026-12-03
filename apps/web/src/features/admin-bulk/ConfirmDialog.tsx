@@ -81,8 +81,8 @@ export function ConfirmDialog({
   const confirmRef = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const [typed, setTyped] = useState('');
-  /** Синхронная защита от двойного нажатия, до перерисовки с `disabled`. */
-  const submitted = useRef(false);
+  /** `resetKey` при открытии: фокус в поле только при его смене, не при открытии. */
+  const openedWith = useRef(resetKey);
 
   useLayoutEffect(() => {
     const dialog = dialogRef.current;
@@ -115,25 +115,26 @@ export function ConfirmDialog({
     return () => viewport.removeEventListener('resize', apply);
   }, []);
 
-  // Новый состав: число вводится заново, фокус в поле.
+  // Состав изменился (409 SELECTION_CHANGED или предпросмотр с другим
+  // числом): число вводится заново, фокус в поле. При открытии фокус остаётся
+  // на «Отмена»: сравнение с прежним ключом, а не флаг первого запуска,
+  // поэтому двойной запуск эффектов в StrictMode его не уводит.
   useEffect(() => {
-    if (resetKey === undefined) return;
+    if (resetKey === openedWith.current) return;
+    openedWith.current = resetKey;
     setTyped('');
     if (requireCount !== null) fieldRef.current?.focus();
   }, [resetKey]);
-
-  useEffect(() => {
-    if (!pending) submitted.current = false;
-  }, [pending]);
 
   const typedValue = parseTypedCount(typed);
   const countOk = requireCount === null || typedValue === requireCount;
   const canConfirm = countOk && !pending && !loading;
   const hintId = `${fieldId}-hint`;
 
+  // Двойное нажатие держит замок в `useBulkConfirm`, у самого запроса:
+  // второй замок здесь был бы лишним.
   const confirm = (): void => {
-    if (!canConfirm || submitted.current) return;
-    submitted.current = true;
+    if (!canConfirm) return;
     onConfirm();
   };
 

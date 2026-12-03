@@ -105,6 +105,22 @@ describe('П1: клик по всей строке', () => {
     await expectCardOpened(103);
   });
 
+  it('сдвиг указателя больше 5 px между нажатием и отпусканием заявку не открывает', async () => {
+    await openQueue();
+    const cell = within(rowOf(103)).getByText('+37491000103');
+    fireEvent.mouseDown(cell, { clientX: 10, clientY: 10 });
+    fireEvent.click(cell, { clientX: 16, clientY: 10 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.getByRole('heading', { name: 'Очередь заявок' })).toBeInTheDocument();
+
+    // В пределах допуска (дрожание руки) клик остаётся кликом.
+    fireEvent.mouseDown(cell, { clientX: 10, clientY: 10 });
+    fireEvent.click(cell, { clientX: 13, clientY: 14 });
+    await expectCardOpened(103);
+  });
+
   it('Ctrl-клик и средняя кнопка открывают заявку в новой вкладке', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     await openQueue();
@@ -360,6 +376,9 @@ describe('диалог удаления', () => {
     const field = within(dialog).getByLabelText(
       'Чтобы подтвердить, введите число удаляемых заявок: 6',
     );
+    // Поле есть, но фокус при открытии на «Отмена»: действие необратимо.
+    expect(within(dialog).getByRole('button', { name: 'Отмена' })).toHaveFocus();
+    expect(field).not.toHaveFocus();
     expect(confirm).toBeDisabled();
     expect(within(dialog).getByText('Введите 6, чтобы включить кнопку.')).toBeInTheDocument();
 
@@ -386,6 +405,8 @@ describe('диалог удаления', () => {
       await within(dialog).findByLabelText('Чтобы подтвердить, введите число удаляемых заявок: 21'),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Удалить навсегда' })).toBeDisabled();
+    await within(dialog).findByText('По статусам');
+    expect(within(dialog).getByRole('button', { name: 'Отмена' })).toHaveFocus();
   });
 
   it('режим «все по фильтру» требует ввода числа, даже если состав сжался до 4', async () => {
@@ -436,7 +457,11 @@ describe('диалог удаления', () => {
     const dialog = await screen.findByRole('alertdialog');
     await within(dialog).findByText('По статусам');
     const confirm = within(dialog).getByRole('button', { name: 'Удалить навсегда' });
-    fireEvent.click(confirm);
+    // Два нажатия до перерисовки: `disabled` ещё не появился, держит замок.
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
     fireEvent.click(confirm);
     await userEvent.dblClick(confirm);
     expect(mock.bulkCalls('delete')).toHaveLength(1);
@@ -472,6 +497,8 @@ describe('диалог удаления', () => {
     ).toBeInTheDocument();
     const fresh = within(dialog).getByLabelText(/введите число удаляемых заявок: 22/);
     expect(fresh).toHaveValue('');
+    // После 409 фокус в поле: число нужно ввести заново.
+    expect(fresh).toHaveFocus();
     expect(within(dialog).getByRole('button', { name: 'Удалить навсегда' })).toBeDisabled();
 
     mock.override = null;
@@ -482,6 +509,34 @@ describe('диалог удаления', () => {
       filter: { archived: false },
       expectedTotal: 22,
     });
+  });
+
+  it('«Вернуть» без диалога: двойное нажатие даёт один запрос', async () => {
+    mock = installAdminMock(
+      seed(2, () => ({ archivedAt: '2026-12-02T10:05:00.000Z', archivedBy: null })),
+    );
+    await openQueue(ADMIN, '/admin?tab=archive');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать заявку № 102' }));
+    const restore = screen.getByRole('button', { name: 'Вернуть' });
+    act(() => {
+      restore.click();
+      restore.click();
+    });
+    expect(await screen.findByText('Возвращено: 1.')).toBeInTheDocument();
+    expect(mock.bulkCalls('restore')).toHaveLength(1);
+  });
+
+  it('архив закрытых без диалога: двойное нажатие даёт один запрос', async () => {
+    mock = installAdminMock(seed(2, () => ({ status: 'REJECTED' })));
+    await openQueue();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать заявку № 102' }));
+    const archive = screen.getByRole('button', { name: 'В архив' });
+    act(() => {
+      archive.click();
+      archive.click();
+    });
+    expect(await screen.findByText('Отправлено в архив: 1.')).toBeInTheDocument();
+    expect(mock.bulkCalls('archive')).toHaveLength(1);
   });
 
   it('Escape закрывает диалог, запрос не уходит', async () => {
