@@ -332,7 +332,7 @@
     "statusHint": {
       "NEW": "The request is queued. Expect an answer in 1-2 business days.",
       "IN_PROGRESS": "The estimator is working on the quote.",
-      "NEEDS_INFO": "The estimator needs clarifications, see the comment.",
+      "NEEDS_INFO": "The estimator needs clarifications: the question is in the status history below.",
       "QUOTE_READY": "The quote is ready. Accept or reject it.",
       "ACCEPTED": "The quote is accepted. A manager will contact you.",
       "REJECTED": "The quote was rejected."
