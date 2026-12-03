@@ -506,8 +506,9 @@ describe('итог операции', () => {
       const ids = (call.body as { ids: string[] }).ids;
       const items = ids.map((id, index) => {
         const number = mock.requests.find((item) => item.id === id)?.number ?? null;
+        // Как у живого сервера: у строки FAILED номера нет, сайт берёт его со страницы.
         if (index === 0) {
-          return { id, number, result: 'FAILED', code: 'INTERNAL_ERROR', filesNotDeleted: 0 };
+          return { id, number: null, result: 'FAILED', code: 'INTERNAL_ERROR', filesNotDeleted: 0 };
         }
         if (index === 1) {
           return { id, number, result: 'SKIPPED', code: 'NOT_FOUND', filesNotDeleted: 0 };

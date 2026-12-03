@@ -133,9 +133,11 @@ export function RequestsConfirm({
         {loading && !preview.error ? <Spinner label={t('common.loading')} /> : null}
         {!loading ? (
           <p className="mt-3 text-sm text-ink-700">
-            {openCount > 0
-              ? t('admin.confirm.archiveOpen', { count: openCount })
-              : t('admin.confirm.archiveOpenAll')}
+            {single
+              ? t('admin.confirm.archiveOneOpen')
+              : openCount > 0
+                ? t('admin.confirm.archiveOpen', { count: openCount })
+                : t('admin.confirm.archiveOpenAll')}
             {openNumbers && openNumbers.length > 0 && !single ? (
               <span className="mt-1 block">{numbersLine(t, openNumbers, openNumbers.length)}</span>
             ) : null}

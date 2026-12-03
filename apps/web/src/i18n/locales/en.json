@@ -615,6 +615,7 @@
       "archiveOneTitle": "Archive request No. {{number}}?",
       "archiveOpen": "Not closed among them: {{count}}. The client will still see them in the account, no emails are sent.",
       "archiveOpenAll": "The client will still see the requests in the account, no emails are sent.",
+      "archiveOneOpen": "The client will still see the request in the account, no emails are sent.",
       "leadOneTitle": "Delete this conversation forever?",
       "leadsWarning": "This cannot be undone: messages and contacts will be deleted.",
       "leadsUnhandled": "Not handled: {{count}}",
