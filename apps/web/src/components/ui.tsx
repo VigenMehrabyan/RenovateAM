@@ -14,8 +14,11 @@ import type {
   TextareaHTMLAttributes,
 } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import type { RequestStatus } from '@/lib/api-types';
 import { formatAmd } from '@/lib/format';
+import { PASSWORD_DIGIT, PASSWORD_LETTER, PASSWORD_MIN_LENGTH } from '@/lib/validation';
+import { Icon } from './Icon';
 
 /* --------------------------------- Button ---------------------------------- */
 
@@ -263,6 +266,60 @@ export const PasswordInput = forwardRef<HTMLInputElement, PasswordInputProps>(
     );
   },
 );
+
+/**
+ * Требования к паролю с живой отметкой (дизайн §6.3, К-Б.12). Видны всегда,
+ * с первой секунды, а не только в ошибке. Правила ровно те, что в схемах
+ * (`lib/validation.ts`), и те, что проверяет сервер: латинская буква и цифра.
+ *
+ * Состояние не держится одним цветом: меняется и знак, и для программы
+ * чтения в конце строки «выполнено» или «не выполнено». `aria-live` нет:
+ * объявлять каждую набранную букву шумно.
+ */
+export function PasswordRules({
+  id,
+  value,
+  attempted,
+}: {
+  id: string;
+  value: string;
+  /** Была попытка отправки: невыполненное правило красное и с крестиком. */
+  attempted: boolean;
+}): JSX.Element {
+  const { t } = useTranslation();
+  const rules = [
+    { key: 'length', met: value.length >= PASSWORD_MIN_LENGTH },
+    { key: 'letter', met: PASSWORD_LETTER.test(value) },
+    { key: 'digit', met: PASSWORD_DIGIT.test(value) },
+  ] as const;
+
+  return (
+    <ul id={id} aria-label={t('auth.passwordRules.label')} className="mt-2 grid gap-1 text-sm">
+      {rules.map((rule) => {
+        const state = rule.met ? 'met' : attempted ? 'failed' : 'pending';
+        return (
+          <li key={rule.key} className="flex items-start gap-2" data-state={state}>
+            <Icon
+              name={rule.met ? 'check' : attempted ? 'x' : 'circle'}
+              className={`mt-0.5 !h-4 !w-4 ${
+                rule.met ? 'text-success-500' : attempted ? 'text-danger-600' : 'text-ink-600'
+              }`}
+            />
+            <span
+              className={rule.met ? 'text-ink-800' : attempted ? 'text-danger-600' : 'text-ink-600'}
+            >
+              {t(`auth.passwordRules.${rule.key}`)}
+              <span className="sr-only">
+                {': '}
+                {t(rule.met ? 'auth.passwordRules.met' : 'auth.passwordRules.unmet')}
+              </span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 /** Поддерживает ли браузер настраиваемый список (`appearance: base-select`). */
 function supportsCustomizableSelect(): boolean {

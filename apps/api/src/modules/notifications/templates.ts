@@ -1,4 +1,4 @@
-import type { Locale } from '@db/enums';
+import type { Locale, UserRole } from '@db/enums';
 import { renderHtml, renderText, type EmailContent, type LayoutChrome } from './email-layout';
 import type { NotificationEvent } from './public';
 
@@ -39,6 +39,43 @@ const CHROME: Record<Locale, LayoutChrome> = {
 };
 
 /**
+ * Обвязка служебных писем сотрудникам (дизайн админов §9.1): без оговорки о
+ * ценах, и своя строка вместо «если вы не запрашивали»: письмо с паролем
+ * никто не запрашивал.
+ */
+const STAFF_CHROME: Record<Locale, LayoutChrome> = {
+  RU: {
+    ...CHROME.RU,
+    disclaimer: null,
+    ignore:
+      'Если вы не ждали этого письма, ничего не делайте: без входа пароль перестанет действовать через 72 часа.',
+  },
+  HY: {
+    ...CHROME.HY,
+    disclaimer: null,
+    ignore:
+      'Եթե չէիք սպասում այս նամակին, ոչինչ մի արեք, առանց մուտքի գաղտնաբառը կդադարի գործել 72 ժամից:',
+  },
+  EN: {
+    ...CHROME.EN,
+    disclaimer: null,
+    ignore:
+      'If you did not expect this email, do nothing: without a sign-in the password stops working in 72 hours.',
+  },
+};
+
+/** События с паролем в теле: их текст не печатается в лог ни одним каналом. */
+const SECRET_EVENTS: ReadonlySet<NotificationEvent['type']> = new Set([
+  'STAFF_INVITE',
+  'STAFF_TEMP_PASSWORD',
+]);
+
+/** Несёт ли событие секрет (временный пароль) в теле письма. */
+export function carriesSecret(event: NotificationEvent): boolean {
+  return SECRET_EVENTS.has(event.type);
+}
+
+/**
  * Шаблоны писем на трёх языках (US-8: переводятся в том числе письма).
  * Язык берётся из профиля пользователя (users.locale).
  *
@@ -49,7 +86,7 @@ const CHROME: Record<Locale, LayoutChrome> = {
  */
 export function renderTemplate(event: NotificationEvent): RenderedMessage {
   const content = build(event)[event.locale];
-  const chrome = CHROME[event.locale];
+  const chrome = carriesSecret(event) ? STAFF_CHROME[event.locale] : CHROME[event.locale];
   return {
     subject: content.subject,
     text: renderText(content, chrome),
@@ -349,7 +386,123 @@ function build(event: NotificationEvent): Dictionary {
         },
       };
     }
+
+    case 'STAFF_INVITE':
+    case 'STAFF_TEMP_PASSWORD':
+      return staffPasswordEmail(event);
   }
+}
+
+type StaffPasswordEvent = Extract<
+  NotificationEvent,
+  { type: 'STAFF_INVITE' | 'STAFF_TEMP_PASSWORD' }
+>;
+
+/**
+ * Письмо сотруднику с временным паролем (дизайн админов §10.6). Создание и
+ * новый пароль отличаются темой, заголовком и первым абзацем.
+ */
+function staffPasswordEmail(event: StaffPasswordEvent): Dictionary {
+  const invite = event.type === 'STAFF_INVITE';
+  const until = formatYerevanTime(event.expiresAt);
+  const role = (locale: Locale): string => STAFF_ROLE_NAMES[locale][event.role];
+  const secret = (label: string) => ({ label, value: event.temporaryPassword });
+  return {
+    RU: {
+      subject: invite ? 'RenovateAM: доступ в админку' : 'RenovateAM: новый временный пароль',
+      heading: invite ? 'Доступ в админку RenovateAM' : 'Новый временный пароль',
+      paragraphs: [
+        invite
+          ? `Здравствуйте, ${event.fullName}. Для вас создана учётная запись в админке RenovateAM, роль: ${role('RU')}.`
+          : `Здравствуйте, ${event.fullName}. Для вашей учётной записи в админке RenovateAM выпущен новый временный пароль. Прежний пароль больше не действует, открытые сессии завершены.`,
+        `Почта для входа: ${event.login}`,
+      ],
+      secret: secret('Временный пароль'),
+      afterSecret: [
+        `Пароль действует до ${until} (время Еревана). При первом входе система попросит заменить его своим, до этого другие разделы недоступны.`,
+        'Не пересылайте это письмо и не храните пароль в переписке. Если срок истёк, попросите выдать новый пароль или нажмите «Забыли пароль?» на странице входа.',
+      ],
+      action: { label: 'Войти', url: event.loginLink },
+    },
+    HY: {
+      subject: invite
+        ? 'RenovateAM: մուտք կառավարման վահանակ'
+        : 'RenovateAM: նոր ժամանակավոր գաղտնաբառ',
+      heading: invite ? 'Մուտք RenovateAM-ի կառավարման վահանակ' : 'Նոր ժամանակավոր գաղտնաբառ',
+      paragraphs: [
+        invite
+          ? `Բարև ձեզ, ${event.fullName}: Ձեզ համար ստեղծվել է հաշիվ RenovateAM-ի կառավարման վահանակում, դերը՝ ${role('HY')}:`
+          : `Բարև ձեզ, ${event.fullName}: RenovateAM-ի կառավարման վահանակում ձեր հաշվի համար թողարկվել է նոր ժամանակավոր գաղտնաբառ: Նախկին գաղտնաբառն այլևս չի գործում, բաց սեսիաներն ավարտված են:`,
+        `Մուտքի էլ. հասցեն՝ ${event.login}`,
+      ],
+      secret: secret('Ժամանակավոր գաղտնաբառ'),
+      afterSecret: [
+        `Գաղտնաբառը գործում է մինչև ${until} (Երևանի ժամանակով): Առաջին մուտքի ժամանակ համակարգը կխնդրի փոխարինել այն ձեր սեփականով, մինչ այդ մյուս բաժինները հասանելի չեն:`,
+        'Մի փոխանցեք այս նամակը և մի պահեք գաղտնաբառը նամակագրության մեջ: Եթե ժամկետն անցել է, խնդրեք նոր գաղտնաբառ կամ մուտքի էջում սեղմեք «Մոռացե՞լ եք գաղտնաբառը»:',
+      ],
+      action: { label: 'Մուտք գործել', url: event.loginLink },
+    },
+    EN: {
+      subject: invite ? 'RenovateAM: your admin access' : 'RenovateAM: new temporary password',
+      heading: invite ? 'Your RenovateAM admin access' : 'New temporary password',
+      paragraphs: [
+        invite
+          ? `Hello, ${event.fullName}. An account has been created for you in the RenovateAM admin, role: ${role('EN')}.`
+          : `Hello, ${event.fullName}. A new temporary password has been issued for your RenovateAM admin account. The previous password no longer works, and open sessions have ended.`,
+        `Sign-in email: ${event.login}`,
+      ],
+      secret: secret('Temporary password'),
+      afterSecret: [
+        `The password is valid until ${until} (Yerevan time). At your first sign-in you will be asked to replace it with your own; other sections stay closed until then.`,
+        'Do not forward this email or keep the password in chats. If it has expired, ask for a new one or use "Forgot your password?" on the sign-in page.',
+      ],
+      action: { label: 'Sign in', url: event.loginLink },
+    },
+  };
+}
+
+/** Название роли на языке письма. Клиенту такие письма не уходят, строка для полноты. */
+const STAFF_ROLE_NAMES: Record<Locale, Record<UserRole, string>> = {
+  RU: {
+    SUPER_ADMIN: 'Супер-админ',
+    ADMIN: 'Администратор',
+    ESTIMATOR: 'Сметчик',
+    CLIENT: 'Клиент',
+  },
+  HY: {
+    SUPER_ADMIN: 'Գլխավոր ադմինիստրատոր',
+    ADMIN: 'Ադմինիստրատոր',
+    ESTIMATOR: 'Նախահաշվարկող',
+    CLIENT: 'Հաճախորդ',
+  },
+  EN: {
+    SUPER_ADMIN: 'Super admin',
+    ADMIN: 'Administrator',
+    ESTIMATOR: 'Estimator',
+    CLIENT: 'Client',
+  },
+};
+
+const YEREVAN_FORMAT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Yerevan',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+
+/**
+ * Дата и время по Еревану одним видом на всех языках: `06.12.2026 18:37`.
+ * Письмо читают не в браузере, поэтому часовой пояс фиксирован, а пометка
+ * «время Еревана» стоит в тексте.
+ */
+export function formatYerevanTime(date: Date): string {
+  const parts = Object.fromEntries(
+    YEREVAN_FORMAT.formatToParts(date).map((part) => [part.type, part.value]),
+  );
+  return `${parts.day}.${parts.month}.${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 /** Подписи полей карточки лида. Письмо менеджеру тоже переводится (US-8). */

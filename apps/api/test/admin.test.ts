@@ -156,7 +156,8 @@ describe.skipIf(!DATABASE_AVAILABLE)('admin, pricing и files (интеграц�
 
   describe('версионирование ставок', () => {
     it('новая версия не пересчитывает ранее выданные оценки', async () => {
-      const admin = await createStaff(context, UserRole.ADMIN);
+      // Ставки только у владельца (решение заказчика 7а.1, К-З.2).
+      const admin = await createStaff(context, UserRole.SUPER_ADMIN);
       const before = await context
         .http()
         .post(url('/pricing/estimate'))
@@ -202,7 +203,8 @@ describe.skipIf(!DATABASE_AVAILABLE)('admin, pricing и files (интеграц�
     });
 
     it('старая версия ставок сохраняется целиком', async () => {
-      const admin = await createStaff(context, UserRole.ADMIN);
+      // Ставки только у владельца (решение заказчика 7а.1, К-З.2).
+      const admin = await createStaff(context, UserRole.SUPER_ADMIN);
       const versionsBefore = await context.db.query('SELECT * FROM "rate_versions"');
 
       await context
@@ -219,8 +221,9 @@ describe.skipIf(!DATABASE_AVAILABLE)('admin, pricing и files (интеграц�
       expect(versionsAfter.rows.filter((row) => row.is_active)).toHaveLength(1);
     });
 
-    it('история версий доступна админу', async () => {
-      const admin = await createStaff(context, UserRole.ADMIN);
+    it('история версий доступна владельцу', async () => {
+      // Ставки только у владельца (решение заказчика 7а.1, К-З.2).
+      const admin = await createStaff(context, UserRole.SUPER_ADMIN);
       await context
         .http()
         .put(url('/admin/pricing/rates'))
@@ -239,7 +242,8 @@ describe.skipIf(!DATABASE_AVAILABLE)('admin, pricing и files (интеграц�
     });
 
     it('неизвестный ключ ставки отклоняется', async () => {
-      const admin = await createStaff(context, UserRole.ADMIN);
+      // Ставки только у владельца (решение заказчика 7а.1, К-З.2).
+      const admin = await createStaff(context, UserRole.SUPER_ADMIN);
       const response = await context
         .http()
         .put(url('/admin/pricing/rates'))
@@ -253,7 +257,8 @@ describe.skipIf(!DATABASE_AVAILABLE)('admin, pricing и files (интеграц�
     });
 
     it('отрицательная ставка отклоняется', async () => {
-      const admin = await createStaff(context, UserRole.ADMIN);
+      // Ставки только у владельца (решение заказчика 7а.1, К-З.2).
+      const admin = await createStaff(context, UserRole.SUPER_ADMIN);
       await context
         .http()
         .put(url('/admin/pricing/rates'))

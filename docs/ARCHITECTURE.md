@@ -111,7 +111,7 @@ export class RequestsModule {}
 
 | Модуль | Ответственность | Владеет таблицами | Зависит от |
 |---|---|---|---|
-| `auth` | Регистрация, вход, JWT, верификация e-mail, восстановление пароля, роли | `users`, `verification_tokens`, `refresh_tokens`, `password_reset_tokens` | `notifications` |
+| `auth` | Регистрация, вход, JWT, верификация e-mail, восстановление и смена пароля, роли, раздел «Сотрудники» (`/admin/staff`, подпапка `staff/`) | `users`, `verification_tokens`, `refresh_tokens`, `password_reset_tokens` | `notifications`, `pricing`, `audit` |
 | `pricing` | Ставки, версионирование, движок расчёта, быстрые расчёты | `rate_versions`, `pricing_rates`, `quick_estimates` | — |
 | `requests` | Заявки, статусная машина, журнал, решения клиента, сметы, обсуждение, архив и удаление заявок | `requests`, `status_log`, `decisions`, `quotes`, `comments`, `comment_files` | `pricing`, `files`, `notifications`, `auth`, `audit` |
 | `files` | Подписанные ссылки, метаданные файлов, валидация | `files` | `auth` (только гейт верификации) |
@@ -120,7 +120,9 @@ export class RequestsModule {}
 | `chat` | Чат-бот, лиды, удаление лидов (docs/CHAT.md) | `chat_sessions`, `chat_messages`, `chat_deleted_model_calls` | `pricing`, `notifications`, `audit` |
 | `audit` | Журнал действий администратора: архив, возврат, удаление, ручной статус, удаление лидов | `admin_actions` | нет |
 
-`audit` листовой и отдельный от `admin` намеренно: писать в журнал должны `requests` и `chat`, а `admin` сам зависит от `requests`, журнал в нём дал бы цикл. Запись идёт **после** коммита действия (транзакций через модули нет); `record()` не бросает, сбой пишется в лог строкой `event=admin_audit_write_failed` со всеми полями записи.
+Раздел «Сотрудники» живёт в `auth`, а не в `admin`, хотя адрес начинается на `/admin/staff`: таблицей `users` владеет `auth` (прецедент: лиды чата в `chat` под `/admin/chat`). Журнал действий над сотрудниками он пишет через `AUDIT_PUBLIC_SERVICE`; `audit` таблицу `users` не читает. План: `docs/requirements/2026-12-admin-users-plan.md`.
+
+`audit` листовой и отдельный от `admin` намеренно: писать в журнал должны `requests`, `chat` и `auth`, а `admin` сам зависит от `requests`, журнал в нём дал бы цикл. Запись идёт **после** коммита действия (транзакций через модули нет); `record()` не бросает, сбой пишется в лог строкой `event=admin_audit_write_failed` со всеми полями записи.
 
 Права (`common/auth/permissions.ts`) модулем не являются: это таблица «роль, права», нужная guard-у и всем модулям, своих таблиц у неё нет (§6.3).
 
@@ -133,14 +135,22 @@ export class RequestsModule {}
 export interface AuthPublicService {
   /** Профиль пользователя без пароля и служебных полей. */
   getUserById(userId: string): Promise<PublicUser | null>;
+  /**
+   * Роль, удалённость и признак временного пароля одним чтением по ключу.
+   * Вызывает JwtAuthGuard на каждом запросе сотрудника (§6.1), клиента нет.
+   */
+  getSessionState(userId: string): Promise<{ role: UserRole; deleted: boolean;
+    mustChangePassword: boolean } | null>;
   /** Верифицирован ли e-mail — гейт на отправку заявки. */
   isEmailVerified(userId: string): Promise<boolean>;
-  /** Поиск клиентов с тем же телефоном для дедупликации в админке. */
+  /** Поиск клиентов с тем же телефоном для дедупликации в админке. Удалённых не находит. */
   findUserIdsByPhone(phone: string): Promise<string[]>;
 }
 export interface PublicUser {
   id: string; fullName: string; email: string; phone: string;
   address: string; role: UserRole; locale: Locale; emailVerified: boolean;
+  /** Сотрудник удалён мягко: журнал статусов пишет «(удалён)» у его имени. */
+  deleted: boolean;
 }
 ```
 
@@ -393,10 +403,19 @@ PostgreSQL, Prisma. Полная схема — [`apps/api/prisma/schema.prisma`
 | `role` | enum UserRole | default `CLIENT` |
 | `locale` | enum Locale | default `RU` |
 | `created_at`, `updated_at` | timestamptz | |
+| `must_change_password` | boolean | not null, default false. TRUE: пароль временный, до смены открыты только `GET /auth/me` и `POST /auth/change-password` (§6.3) |
+| `temp_password_expires_at` | timestamptz | null у пароля, выбранного самим человеком; срок временного пароля 72 часа. CHECK: только при `must_change_password` |
+| `temp_password_email_sent` | boolean | исход последнего письма с временным паролем; null письма не было или пароль уже не временный. CHECK: только при `must_change_password` |
+| `deleted_at` | timestamptz | мягкое удаление сотрудника |
+| `created_by_id` | uuid | FK на `users`, set null: кто завёл сотрудника через раздел; null у прежних |
 
-Индексы: `(phone)` — дедупликация заявок в админке; `(role)` — список сотрудников.
+Роли `UserRole`: `CLIENT`, `ESTIMATOR`, `ADMIN`, `SUPER_ADMIN` (владелец, миграция 0008; назначается SQL после выкатки, `docs/OPERATIONS.md`).
 
-Телефон намеренно **не уникален**: верификации телефона нет, уникальность превратилась бы в вектор блокировки чужой регистрации. Дубли решаются склейкой карточек в админке, а не ограничением БД (Edge cases).
+Индексы: `(phone)` — дедупликация заявок в админке; `(role)` — список сотрудников; частичный уникальный `users_staff_phone_key (phone) WHERE role <> 'CLIENT' AND deleted_at IS NULL` (миграция 0008): телефон уникален среди действующих сотрудников, гонку двух созданий держит база. Prisma частичный индекс описать не умеет, его нет в `schema.prisma`.
+
+**Мягкое удаление сотрудника** (`DELETE /admin/staff/:id`, одной транзакцией под `FOR UPDATE`): `deleted_at = now()`, почта `deleted-<id>@deleted.invalid` (прежний адрес свободен сразу), телефон `+37400000000`, адрес `deleted`, хеш пароля от 32 случайных байт, признаки временного пароля сброшены, refresh-токены отозваны, неиспользованные ссылки погашены. `full_name` и `role` остаются: имя нужно журналам. Строка остаётся, поэтому ни один каскад и `SET NULL` не срабатывает: `status_log`, `quotes`, `comments`, `files`, `admin_actions`, `rate_versions`, `requests` не меняются. Вход удалённого `401 INVALID_CREDENTIALS`, refresh `401 REFRESH_INVALID`, восстановление `202` без письма, живой access-токен `401` (§6.1). Восстановления нет: повторный доступ это новое создание.
+
+Телефон клиента намеренно **не уникален**: верификации телефона нет, уникальность превратилась бы в вектор блокировки чужой регистрации. Дубли решаются склейкой карточек в админке, а не ограничением БД (Edge cases).
 
 `password_hash` — 72 символа: bcrypt-хеш ровно 60 символов, запас на смену алгоритма.
 
@@ -618,9 +637,9 @@ ALTER TABLE decisions ADD CONSTRAINT decisions_other_comment_required
 
 ### 4.12 `admin_actions` (audit)
 
-Журнал действий администратора (миграция 0007): `id`, `actor_id` (FK на users, set null), `actor_role` (снимок), `action` enum `REQUEST_ARCHIVE` / `REQUEST_RESTORE` / `REQUEST_DELETE` / `REQUEST_STATUS_MANUAL` / `CHAT_LEAD_DELETE`, `target_type` enum `REQUEST` / `CHAT_SESSION`, `target_id` uuid **без FK** (строка переживает удаление объекта, ради этого журнал и заведён), `target_number`, `operation_id` (одна массовая операция), `operation_size` (размер выбора), `details` jsonb, `created_at`. Индексы `(created_at)`, `(target_type, target_id)`, `(actor_id, created_at)`, `(operation_id)`.
+Журнал действий администратора (миграция 0007): `id`, `actor_id` (FK на users, set null), `actor_role` (снимок), `action` enum `REQUEST_ARCHIVE` / `REQUEST_RESTORE` / `REQUEST_DELETE` / `REQUEST_STATUS_MANUAL` / `CHAT_LEAD_DELETE` и с миграцией 0008 `STAFF_CREATE` / `STAFF_UPDATE` / `STAFF_PASSWORD_RESET` / `STAFF_ROLE_CHANGE` / `STAFF_DELETE`, `target_type` enum `REQUEST` / `CHAT_SESSION` / `STAFF_USER`, `target_id` uuid **без FK** (строка переживает удаление объекта, ради этого журнал и заведён), `target_number`, `operation_id` (одна массовая операция), `operation_size` (размер выбора), `details` jsonb, `created_at`. Индексы `(created_at)`, `(target_type, target_id)`, `(actor_id, created_at)`, `(operation_id)`.
 
-Одна строка на каждую выполненную запись; пропущенные не пишутся. **Контактов клиента здесь нет:** в `details` только статусы, числа, коды и снятое решение клиента (`REQUEST_STATUS_MANUAL.details.decision`). Возврат из архива действием клиента пишется как `REQUEST_RESTORE` с `details.reason = CLIENT_MESSAGE | CLIENT_DECISION` и актором-клиентом. Просмотра в интерфейсе нет, чтение SQL-запросом (docs/OPERATIONS.md).
+Одна строка на каждую выполненную запись; пропущенные не пишутся. **Контактов клиента здесь нет:** в `details` только статусы, числа, коды и снятое решение клиента (`REQUEST_STATUS_MANUAL.details.decision`). Возврат из архива действием клиента пишется как `REQUEST_RESTORE` с `details.reason = CLIENT_MESSAGE | CLIENT_DECISION` и актором-клиентом. Действия раздела «Сотрудники»: одна строка на действие, `target_type = STAFF_USER`, `target_id` = id сотрудника, `operation_size = 1`; `details` без имени, почты, телефона и пароля: `STAFF_CREATE { role, passwordEmailSent }`, `STAFF_UPDATE { fields }` (только имена полей), `STAFF_PASSWORD_RESET { passwordEmailSent }`, `STAFF_ROLE_CHANGE { from, to }`, `STAFF_DELETE { role }`. Правка без изменений и роль «та же» строку не пишут. Просмотра в интерфейсе нет, чтение SQL-запросом (docs/OPERATIONS.md).
 
 ---
 
@@ -628,7 +647,7 @@ ALTER TABLE decisions ADD CONSTRAINT decisions_other_comment_required
 
 Базовый префикс — `/api/v1`. Все ответы — JSON. Даты — ISO 8601 UTC. Суммы — целые числа драмов; форматирование (`4 800 000 ֏`) — задача фронта.
 
-Легенда доступа: **public** — без токена; **client** — роль `CLIENT`; **verified** — плюс подтверждённый e-mail; **staff** — `ESTIMATOR` или `ADMIN`; **admin** — только `ADMIN`.
+Легенда доступа: **public** — без токена; **client** — любой вошедший; **verified** — плюс подтверждённый e-mail; **staff** — `ESTIMATOR`, `ADMIN` или `SUPER_ADMIN`; **admin** — `ADMIN` и `SUPER_ADMIN`; **super** — только `SUPER_ADMIN` (ставки и раздел «Сотрудники»). Точнее доступ задают права (§6.3, таблица §5.6). Пока пароль временный, любой непубличный эндпоинт, кроме `GET /auth/me` и `POST /auth/change-password`, отвечает `403 PASSWORD_CHANGE_REQUIRED`.
 
 ### 5.1 auth
 
@@ -689,21 +708,40 @@ interface LoginDto { email: string; password: string }
 interface LoginResponse {
   accessToken: string;   // 15 минут
   user: { id: string; fullName: string; email: string; role: UserRole;
-          locale: Locale; emailVerified: boolean };
+          locale: Locale; emailVerified: boolean; permissions: Permission[];
+          mustChangePassword: boolean };  // true: пароль временный, сайт ведёт на смену
 }                        // refresh — в httpOnly cookie, не в теле
-// 200 · 401 INVALID_CREDENTIALS · 429 RATE_LIMITED
+// 200 · 401 INVALID_CREDENTIALS (и для удалённого) · 429 RATE_LIMITED
+// · 403 TEMP_PASSWORD_EXPIRED: пароль верен, временный, срок вышел; токенов и cookie нет.
+//   Срок проверяется после сверки пароля: до неё ответ выдавал бы существование аккаунта.
+```
+
+```ts
+// POST /auth/change-password — client (любой вошедший, в том числе с временным паролем)
+interface ChangePasswordDto {
+  currentPassword: string;  // 1..200, обязателен и при обязательной смене
+  newPassword: string;      // правила регистрации, до 200
+}
+// 200 LoginResponse + новая cookie refresh в НОВОЙ цепочке: человек остаётся внутри.
+// Хеш, must_change_password = false, срок и исход письма сброшены, все refresh-токены
+// отозваны, неиспользованные ссылки восстановления погашены, всё одной транзакцией.
+// 403 TEMP_PASSWORD_EXPIRED · 422 VALIDATION_FAILED · 422 CURRENT_PASSWORD_WRONG
+// · 422 PASSWORD_SAME_AS_CURRENT · 429 RATE_LIMITED (5 в минуту)
 ```
 
 ```ts
 // POST /auth/refresh — cookie
 interface RefreshResponse { accessToken: string }
-// 200 · 401 REFRESH_INVALID (при повторном использовании отзывается вся цепочка)
+// 200 · 401 REFRESH_INVALID (при повторном использовании отзывается вся цепочка;
+// удалённый сотрудник и истёкший временный пароль). Новый токен несёт роль из базы.
 
 // POST /auth/logout — client · 204
 
-// GET /auth/me — client
+// GET /auth/me — client, доступен и при временном пароле
 interface MeResponse { id: string; fullName: string; email: string; phone: string;
-  address: string; role: UserRole; locale: Locale; emailVerified: boolean }
+  address: string; role: UserRole; locale: Locale; emailVerified: boolean;
+  permissions: Permission[];          // по роли из токена
+  mustChangePassword: boolean; tempPasswordExpiresAt: string | null }
 ```
 
 ### 5.2 pricing
@@ -905,19 +943,20 @@ interface QuoteResponse { id: string; totalAmount: number; createdAt: string; is
 ```
 
 ```ts
-// GET /admin/pricing/rates/versions — admin
+// GET /admin/pricing/rates/versions — super
 interface RateVersionsResponse {
   items: Array<{ id: string; isActive: boolean; note: string | null;
                  createdAt: string; createdBy: { id: string; fullName: string } | null;
                  rates: Record<string, number> }>;
 }
 
-// PUT /admin/pricing/rates — admin → создаёт НОВУЮ версию, старую не трогает
+// PUT /admin/pricing/rates — super → создаёт НОВУЮ версию, старую не трогает
 interface UpdateRatesDto { rates: Record<string, number>; note?: string }
 interface UpdateRatesResponse { versionId: string; createdAt: string }
 // 201 · 403 FORBIDDEN · 422 VALIDATION_FAILED (неизвестный ключ или value ≤ 0)
 
-// GET /admin/users — admin → список пользователей с ролями (пагинация)
+// GET /admin/users — admin → список пользователей с ролями (пагинация); удалённые
+// сотрудники обезличены и помечены deleted: true, role может быть SUPER_ADMIN
 ```
 
 ```ts
@@ -934,6 +973,42 @@ type RequestsBulkBody =
 // Права проверяет guard до разбора тела: без права 403 при любом теле.
 ```
 
+**Раздел «Сотрудники»** (super; контроллер в `auth/staff/`, полный контракт:
+`docs/requirements/2026-12-admin-users-plan.md` §3.3):
+
+```ts
+// GET    /admin/staff                         staff.read        200 { items, assignableRoles, tempPasswordTtlHours }
+// GET    /admin/staff/:id                     staff.read        200 { staff, assignableRoles, tempPasswordTtlHours }
+// POST   /admin/staff                         staff.create      201 { staff, passwordEmailSent }   10 в минуту
+// PATCH  /admin/staff/:id                     staff.update      200 { staff }          имя, почта, телефон
+// PATCH  /admin/staff/:id/role                staff.role.change 200 { staff, changed }
+// POST   /admin/staff/:id/temporary-password  staff.password.reset 200 { staff, passwordEmailSent }  10 в минуту
+// DELETE /admin/staff/:id                     staff.delete      204                    мягкое удаление (§4.1)
+interface StaffMember {
+  id: string; fullName: string; email: string; phone: string;
+  role: 'SUPER_ADMIN' | 'ADMIN' | 'ESTIMATOR';
+  mustChangePassword: boolean; tempPasswordExpiresAt: string | null;
+  tempPasswordExpired: boolean;                 // по часам сервера
+  passwordState: 'ACTIVE' | 'PENDING' | 'EXPIRED';
+  passwordEmailSent: boolean | null;            // колонка temp_password_email_sent
+  createdAt: string; createdBy: { id: string; fullName: string } | null;
+  isSelf: boolean;
+  can: { edit; editEmail; resetPassword; changeRole; delete: boolean };
+}
+```
+
+Временный пароль генерирует сервер (14 знаков без `0 O 1 l I`, `crypto.randomInt`),
+хранит только bcrypt-хеш и отправляет **одним письмом самому сотруднику**
+(`STAFF_INVITE`, `STAFF_TEMP_PASSWORD`). Ни один ответ API, лог, строка журнала
+и Telegram пароля не содержат; тело этих писем не логирует ни один канал. Отказ
+почты не откатывает действие: `201`/`200` с `passwordEmailSent: false`, исход
+хранится в колонке до следующего письма. Порядок проверок: право (403), тело
+(422), цель (404: нет, клиент, удалён), над собой (403 `SELF_ACTION_FORBIDDEN`:
+удалить, роль, новый пароль, почта), чужой владелец (403 `SUPER_ADMIN_PROTECTED`),
+роль не из `ASSIGNABLE_STAFF_ROLES` (422 `ROLE_NOT_ASSIGNABLE`), занятость (409
+`EMAIL_ALREADY_REGISTERED`, `PHONE_ALREADY_USED`). Через API нельзя уменьшить
+число `SUPER_ADMIN` и нельзя назначить `SUPER_ADMIN`.
+
 ### 5.6 Полный список реализованных эндпоинтов
 
 Базовый префикс — `/api/v1`. Таблица отражает фактическую реализацию: фронту
@@ -949,7 +1024,8 @@ type RequestsBulkBody =
 | `POST /auth/login` | public | access в теле, refresh в cookie |
 | `POST /auth/refresh` | cookie | Ротация пары токенов |
 | `POST /auth/logout` | public | Отзыв цепочки refresh, очистка cookie |
-| `GET /auth/me` | client | Профиль текущего пользователя и `permissions` по роли из токена |
+| `GET /auth/me` | client | Профиль текущего пользователя, `permissions` по роли из токена, `mustChangePassword` |
+| `POST /auth/change-password` | client | Смена своего пароля, новая пара токенов; доступен при временном пароле |
 | `GET /pricing/rates` | public | Активная версия ставок |
 | `POST /pricing/estimate` | public | Расчёт + сохранение для аналитики |
 | `POST /requests` | verified | Создать заявку |
@@ -975,6 +1051,12 @@ type RequestsBulkBody =
 | `GET /admin/pricing/rates/versions` | `pricing.rates.read` | История версий ставок |
 | `PUT /admin/pricing/rates` | `pricing.rates.write` | Новая версия ставок |
 | `GET /admin/users` | `users.read` | Список пользователей |
+| `GET /admin/staff`, `GET /admin/staff/:id` | `staff.read` | Сотрудники: список и карточка |
+| `POST /admin/staff` | `staff.create` | Создать сотрудника, письмо с временным паролем |
+| `PATCH /admin/staff/:id` | `staff.update` | Имя, почта, телефон |
+| `PATCH /admin/staff/:id/role` | `staff.role.change` | Смена роли |
+| `POST /admin/staff/:id/temporary-password` | `staff.password.reset` | Новый временный пароль письмом |
+| `DELETE /admin/staff/:id` | `staff.delete` | Мягкое удаление |
 | `GET /admin/chat/sessions`, `GET /admin/chat/sessions/:id` | `chat.leads.read` | Лиды чата (docs/CHAT.md §5.2) |
 | `POST /admin/chat/sessions/:id/handled` | `chat.leads.handle` | Отметка «обработан» |
 | `POST /admin/chat/sessions/bulk/delete`, `.../bulk/preview` | `chat.leads.delete` | Удаление лидов и его предпросмотр |
@@ -994,6 +1076,8 @@ type RequestsBulkBody =
 
 Access — в памяти: XSS не вытащит его из `localStorage`, при перезагрузке страницы SPA молча делает `/auth/refresh`. Refresh — непрозрачный, а не JWT: его нужно уметь отзывать, а отзывать JWT без хранилища нельзя. В БД лежит SHA-256 хеш.
 
+**Сотрудник сверяется с базой на каждом запросе** (план админов Р-5). Если у роли токена есть права, `JwtAuthGuard` одним чтением по ключу (`AuthPublicService.getSessionState`: роль, `deleted_at`, `must_change_password`) проверяет: строки нет или удалён: `401 INVALID_CREDENTIALS`; права роли токена не входят в права роли из базы (понижение): `401`; лог `warn event=staff_session_rejected user=<id> reason=deleted|role_changed`. Повышение сессию не рвёт: старый токен доживает со старыми правами, так владелец не теряет сессию при назначении `SUPER_ADMIN`. Клиент (пустой набор прав) в базу не ходит, для него всё как раньше. Кеша нет намеренно: он вернул бы окно в 15 минут, которое проверка закрывает. Признак временного пароля тоже берётся отсюда, а не из токена: перегенерация и смена пароля действуют сразу. На публичном эндпоинте отвергнутый токен ведёт себя как невалидный: запрос идёт анонимно.
+
 `emailVerified` в payload — справочное поле для UI. **`EmailVerifiedGuard` читает статус из БД** через `AuthPublicService.isEmailVerified()`: иначе после подтверждения адреса клиенту пришлось бы ждать до 15 минут, пока протухнет старый access-токен. Цена — один запрос к `users` на защищённый эндпоинт; корректность здесь важнее.
 
 ### 6.2 Ротация refresh
@@ -1003,7 +1087,7 @@ Access — в памяти: XSS не вытащит его из `localStorage`, 
 ### 6.3 Guard-ы
 
 ```ts
-// глобально, по порядку: AppThrottlerGuard, JwtAuthGuard, PermissionsGuard
+// глобально, по порядку: AppThrottlerGuard, JwtAuthGuard, PasswordChangeGuard, PermissionsGuard
 @Public()                                      // без токена
 @RequirePermissions('admin.access')            // на классе: вход в админку
 @RequirePermissions('requests.delete')         // на методе: конкретное действие; класс и метод объединяются
@@ -1012,13 +1096,15 @@ Access — в памяти: XSS не вытащит его из `localStorage`, 
 
 `JwtAuthGuard` включён глобально; публичные эндпоинты помечаются декоратором `@Public()`. Дефолт — «закрыто»: забытый декоратор делает эндпоинт недоступным, а не открытым.
 
+`PasswordChangeGuard` (`common/guards/password-change.guard.ts`): у пользователя `mustChangePassword` (читается из базы, §6.1), эндпоинт не публичный и на обработчике нет `@AllowWithPendingPasswordChange()`: `403 PASSWORD_CHANGE_REQUIRED`. Декоратор стоит ровно на `GET /auth/me` и `POST /auth/change-password` (тест `staff-session.test.ts` строит список маршрутов из приложения и проверяет оба утверждения). На публичных эндпоинтах пользователь с флагом снимается с запроса: расчёт, виджет чата, вход работают как у посетителя. Механизм отдельный от прав: пустой набор прав не закрыл бы эндпоинты без `@RequirePermissions`.
+
 `RequestOwnerGuard` спрашивает `RequestsPublicService.isOwnedBy()` — единственный способ проверить владение, границы модулей не нарушаются.
 
-**Права, а не роли.** Код спрашивает «есть ли у актора право X», а не «он ADMIN?». Перечень прав и таблица «роль, права» живут в одном файле `apps/api/src/common/auth/permissions.ts` (`PERMISSIONS`, `DEFAULT_ROLE_PERMISSIONS`, DI-токен `ROLE_PERMISSIONS` в глобальном `PermissionsModule`). `ADMIN` получает ссылку на весь перечень: новое право у супер-админа появляется само. `CLIENT` прав не имеет, доступ к своему держится на владении заявкой. `ESTIMATOR`: `admin.access`, `requests.read_all`, `requests.status.change`, `requests.comment`, `quotes.upload`, `quotes.download`, `chat.leads.read`, `chat.leads.handle`, `files.download_any`; архив, удаление, «любой статус», ставки и пользователи только у `ADMIN`.
+**Права, а не роли.** Код спрашивает «есть ли у актора право X», а не «он ADMIN?». Перечень прав и таблица «роль, права» живут в одном файле `apps/api/src/common/auth/permissions.ts` (`PERMISSIONS`, `DEFAULT_ROLE_PERMISSIONS`, DI-токен `ROLE_PERMISSIONS` в глобальном `PermissionsModule`). Прав 24. `SUPER_ADMIN` (владелец) получает ссылку на весь перечень: новое право у владельца появляется само. `ADMIN` (созданные владельцем администраторы) получает весь перечень минус `SUPER_ADMIN_ONLY` (ставки `pricing.rates.read`, `pricing.rates.write` и шесть прав раздела «Сотрудники» `staff.read`, `staff.create`, `staff.update`, `staff.password.reset`, `staff.role.change`, `staff.delete`), итого 16; тест закрепляет точный список, поэтому новое право делает его красным, пока не решено, у кого оно. `CLIENT` прав не имеет, доступ к своему держится на владении заявкой. `ESTIMATOR` (9): `admin.access`, `requests.read_all`, `requests.status.change`, `requests.comment`, `quotes.upload`, `quotes.download`, `chat.leads.read`, `chat.leads.handle`, `files.download_any`; архив, удаление, «любой статус» и пользователи у `ADMIN` и `SUPER_ADMIN`, ставки и сотрудники только у `SUPER_ADMIN`. Роли, которые владелец назначает в разделе, задаёт `ASSIGNABLE_STAFF_ROLES` (`auth/staff/staff-roles.ts`, сейчас `['ADMIN']`); `SUPER_ADMIN` назначается только SQL (`docs/OPERATIONS.md`).
 
 `JwtAuthGuard` вычисляет права по роли из access-токена на каждый запрос и кладёт их в `request.user.permissions`; в токен они не пишутся, поэтому правка таблицы не требует перевыпуска токенов, а смена роли пользователя вступает со следующим обновлением токена. Неизвестная роль получает пустой набор. `PermissionsGuard` проверяет `@RequirePermissions` (нет права: `403 FORBIDDEN`), сервисы проверяют права актора (`Actor = { id, role, permissions }`): чтение чужой заявки `requests.read_all`, комментарий в чужой `requests.comment`, смета `quotes.download`, файл `files.download_any`, режим смены статуса (§8.3), видимость архива `requests.archive.view`. `GET /auth/me` и `POST /auth/login` отдают `permissions`, сайт прячет кнопки по праву; скрытая кнопка не защита, сервер проверяет всегда.
 
-Новая роль (оценщик, account manager) добавляется строкой таблицы и значением `UserRole`, без правок контроллеров и сервисов (это проверяет тест с фиктивной ролью `TEST_ROLE`, `apps/api/test/permissions.test.ts`). Там же матрица «аноним, CLIENT, ESTIMATOR, ADMIN против каждого эндпоинта `/admin/*`», снятая до перехода на права.
+Новая роль (оценщик, account manager) добавляется строкой таблицы и значением `UserRole`, без правок контроллеров и сервисов (это проверяет тест с фиктивной ролью `TEST_ROLE`, `apps/api/test/permissions.test.ts`). Там же матрица «аноним, CLIENT, ESTIMATOR, ADMIN, SUPER_ADMIN против каждого эндпоинта `/admin/*`», снятая до перехода на права; она же проверяет, что ADMIN равен владельцу везде, кроме девяти эндпоинтов ставок и сотрудников, и что каждый маршрут `/admin` есть в матрице и закрыт `admin.access`.
 
 ### 6.4 Поток верификации e-mail
 
@@ -1034,14 +1120,15 @@ Access — в памяти: XSS не вытащит его из `localStorage`, 
 ### 6.5 Поток восстановления пароля
 
 1. `POST /auth/forgot-password` → адрес приводится к нижнему регистру, ищется в
-   `users`. Если пользователь найден — генерируется токен
+   `users`. Если пользователь найден и не удалён — генерируется токен
    `randomBytes(32).toString('base64url')`, в `password_reset_tokens` пишется его
    SHA-256 с `expires_at = now() + 60 мин`. Ответ — **всегда** `202 { accepted: true }`.
 2. `notifications.send({ type: 'PASSWORD_RESET', link: `${APP_URL}/reset?token=…` })`.
 3. `POST /auth/reset-password` → хеширует токен, ищет запись. Проверки в том же
    порядке, что у верификации: не найдено → `400 TOKEN_INVALID`; `used_at != null`
    → `409 TOKEN_ALREADY_USED`; `expires_at < now()` → `410 TOKEN_EXPIRED`. Успех: в
-   одной транзакции `users.password_hash` = новый bcrypt-хеш, `used_at = now()`,
+   одной транзакции `users.password_hash` = новый bcrypt-хеш, признак временного
+   пароля, его срок и исход письма снимаются (пароль выбрал сам человек), `used_at = now()`,
    **все прочие неиспользованные ссылки восстановления этого пользователя гасятся**,
    **все активные refresh-токены пользователя отзываются**.
 4. Клиент отправляет человека на вход: входит он уже новым паролем, а сессии,
@@ -1252,13 +1339,13 @@ interface ApiError {
 |---|---|
 | 400 | `TOKEN_INVALID`, `MALFORMED_REQUEST` |
 | 401 | `INVALID_CREDENTIALS`, `ACCESS_TOKEN_EXPIRED`, `REFRESH_INVALID` |
-| 403 | `FORBIDDEN`, `EMAIL_NOT_VERIFIED` |
+| 403 | `FORBIDDEN`, `EMAIL_NOT_VERIFIED`, `PASSWORD_CHANGE_REQUIRED`, `TEMP_PASSWORD_EXPIRED`, `SELF_ACTION_FORBIDDEN`, `SUPER_ADMIN_PROTECTED` |
 | 404 | `NOT_FOUND` |
-| 409 | `EMAIL_ALREADY_REGISTERED`, `DECISION_ALREADY_MADE`, `INVALID_STATUS_TRANSITION`, `QUOTE_REQUIRED`, `TOKEN_ALREADY_USED`, `FILE_LIMIT_REACHED`, `UPLOAD_NOT_FOUND`, `DISCUSSION_CLOSED`, `SELECTION_CHANGED` |
+| 409 | `EMAIL_ALREADY_REGISTERED`, `DECISION_ALREADY_MADE`, `INVALID_STATUS_TRANSITION`, `QUOTE_REQUIRED`, `TOKEN_ALREADY_USED`, `FILE_LIMIT_REACHED`, `UPLOAD_NOT_FOUND`, `DISCUSSION_CLOSED`, `SELECTION_CHANGED`, `PHONE_ALREADY_USED` |
 | 410 | `TOKEN_EXPIRED`, `ESTIMATE_EXPIRED` |
 | 413 | `FILE_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
-| 422 | `VALIDATION_FAILED`, `AREA_OUT_OF_RANGE`, `COMMENT_REQUIRED`, `SELECTION_TOO_LARGE` |
+| 422 | `VALIDATION_FAILED`, `AREA_OUT_OF_RANGE`, `COMMENT_REQUIRED`, `SELECTION_TOO_LARGE`, `ROLE_NOT_ASSIGNABLE`, `CURRENT_PASSWORD_WRONG`, `PASSWORD_SAME_AS_CURRENT` |
 | 429 | `RATE_LIMITED`, `RESEND_TOO_SOON` (+ `Retry-After`), `REQUEST_LIMIT_REACHED` |
 | 500 | `INTERNAL_ERROR` — деталей наружу не отдаём, в лог пишем стек |
 
@@ -1325,6 +1412,6 @@ interface ApiError {
 | 9 | Может ли клиент **дозагрузить файлы после отправки заявки** (статус `NEEDS_INFO` прямо это предполагает) | Реализовано частично: файлы грузятся черновиками до создания заявки и привязываются при отправке. Дозагрузка в уже поданную заявку **не реализована** — нужен ответ, обязательна ли она в MVP |
 | 10 | Что происходит с заявкой после `REJECTED` — может ли клиент создать новую | Сейчас: да, терминальный статус освобождает частичный уникальный индекс. Требует подтверждения |
 | 11 | Хранится ли **снапшот контактов и адреса** в момент подачи заявки, или адрес всегда читается из профиля | Сейчас читается из `users` (MVP §5 не содержит адреса в `requests`). Изменение адреса в профиле задним числом изменит адрес поданной заявки |
-| 12 | Как заводятся учётные записи **сметчиков** | Эндпоинта создания сотрудников в MVP §6 нет. Сейчас — сид (`pnpm db:seed` создаёт админа) и ручной INSERT. Для запуска нужен либо эндпоинт, либо CLI-команда |
+| 12 | ~~Как заводятся учётные записи **сметчиков**~~ | **Закрыт** (декабрь 2026): раздел «Сотрудники» (`/admin/staff`, §5.5). Владелец создаёт сотрудника с ролью из `ASSIGNABLE_STAFF_ROLES` (сейчас только `ADMIN`; сметчик добавляется строкой константы), временный пароль уходит письмом. Сид создаёт владельца только на пустой базе и роли не меняет |
 | 13 | Регистрация телефона **не уникальна** (телефон не верифицируется). Подтвердить, что дубли решаются склейкой в админке, а не запретом | Влияет на индекс и на UX регистрации |
 | 14 | Срок хранения файлов и персональных данных, требования по удалению аккаунта | Не задано. Влияет на политики жизненного цикла в R2 и каскады удаления |

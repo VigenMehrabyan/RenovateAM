@@ -1,4 +1,4 @@
-import type { DecisionResult, Locale } from '@db/enums';
+import type { DecisionResult, Locale, UserRole } from '@db/enums';
 
 /** DI-токен публичного сервиса уведомлений. */
 export const NOTIFICATIONS_PUBLIC_SERVICE = 'NOTIFICATIONS_PUBLIC_SERVICE';
@@ -74,6 +74,29 @@ export type NotificationEvent =
       phone: string;
       question: string;
       adminLink: string;
+    }
+  /**
+   * Письмо сотруднику с временным паролем: при создании (`STAFF_INVITE`) и
+   * при выпуске нового (`STAFF_TEMP_PASSWORD`). Единственное место, куда
+   * попадает открытый пароль (решение заказчика 7а.2). Тело таких писем
+   * модуль в лог не пишет ни при успехе, ни при отказе канала; Telegram их не
+   * принимает.
+   */
+  | {
+      type: 'STAFF_INVITE' | 'STAFF_TEMP_PASSWORD';
+      /** Почта самого сотрудника. */
+      to: string;
+      locale: Locale;
+      fullName: string;
+      /** Название роли пишется на языке письма. */
+      role: UserRole;
+      /** Логин для входа: та же почта. */
+      login: string;
+      temporaryPassword: string;
+      /** В письме датой и временем по Еревану. */
+      expiresAt: Date;
+      /** `${APP_URL}/login` */
+      loginLink: string;
     };
 
 export type NotificationEventType = NotificationEvent['type'];
@@ -90,6 +113,12 @@ export interface NotificationDelivery {
    * пользователю, а не отвечать «письмо отправлено».
    */
   accepted: boolean;
+  /**
+   * Текст отказа провайдера, если сообщение не принял ни один канал. Только
+   * для лога вызывающего (чужая ошибка попадает в лог дословно,
+   * docs/INCIDENTS.md); в ответ API не отдаётся.
+   */
+  error?: string;
 }
 
 export interface NotificationsPublicService {

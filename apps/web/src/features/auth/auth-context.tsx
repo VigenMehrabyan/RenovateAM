@@ -16,7 +16,12 @@ import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/lib/api';
 import type { AuthUser, Permission } from '@/lib/api-types';
-import { clearSession, refreshAccessToken, setSessionLostHandler } from '@/lib/http';
+import {
+  clearSession,
+  refreshAccessToken,
+  setPasswordChangeRequiredHandler,
+  setSessionLostHandler,
+} from '@/lib/http';
 
 export interface AuthContextValue {
   user: AuthUser | null;
@@ -25,6 +30,12 @@ export interface AuthContextValue {
   logout: () => Promise<void>;
   /** Перечитывает профиль — например, после подтверждения e-mail. */
   reload: () => Promise<void>;
+  /**
+   * Смена своего пароля (`POST /auth/change-password`). Сервер выдаёт новую
+   * пару токенов без признака временного пароля: человек остаётся внутри,
+   * повторный вход не нужен (К-Б.9). Пароли дальше этого вызова не живут.
+   */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<AuthUser>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -144,9 +155,28 @@ export function AuthProvider({
     }
   }, [dropSession]);
 
+  /**
+   * `403 PASSWORD_CHANGE_REQUIRED` на любом запросе: признак выставили, пока
+   * экран был открыт. Профиль перечитывается, и охранник маршрутов уводит на
+   * смену пароля (план 2026-12-admin-users, Р-10).
+   */
+  useEffect(() => {
+    setPasswordChangeRequiredHandler(() => {
+      void reload();
+    });
+    return () => setPasswordChangeRequiredHandler(null);
+  }, [reload]);
+
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
+    const result = await authApi.changePassword(currentPassword, newPassword);
+    setUser(result.user);
+    setStatus('authenticated');
+    return result.user;
+  }, []);
+
   const value = useMemo<AuthContextValue>(
-    () => ({ user, status, login, logout, reload }),
-    [user, status, login, logout, reload],
+    () => ({ user, status, login, logout, reload, changePassword }),
+    [user, status, login, logout, reload, changePassword],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -173,6 +203,11 @@ export function can(user: AuthUser | null | undefined, permission: Permission): 
 export function useCan(): (permission: Permission) => boolean {
   const { user } = useAuth();
   return useCallback((permission: Permission) => can(user, permission), [user]);
+}
+
+/** Пароль временный: до смены открыт только экран смены пароля (К-Б.6). */
+export function mustChangePassword(user: AuthUser | null | undefined): boolean {
+  return user?.mustChangePassword === true;
 }
 
 /** Сотрудник: тот, кому открыт вход в админку (MVP §3). */

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 /**
@@ -16,11 +16,15 @@ const TITLES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^\/verify$/, 'verify'],
   [/^\/forgot$/, 'forgot'],
   [/^\/reset$/, 'reset'],
+  [/^\/change-password$/, 'changePassword'],
   [/^\/cabinet$/, 'cabinet'],
   [/^\/cabinet\/requests\/[^/]+$/, 'request'],
   [/^\/requests\/new$/, 'newRequest'],
   [/^\/admin\/rates$/, 'adminRates'],
   [/^\/admin\/chat(\/[^/]+)?$/, 'adminChat'],
+  [/^\/admin\/staff$/, 'adminStaff'],
+  [/^\/admin\/staff\/new$/, 'adminStaffNew'],
+  [/^\/admin\/staff\/[^/]+$/, 'adminStaffEdit'],
   [/^\/admin(\/requests\/[^/]+)?$/, 'admin'],
 ];
 
@@ -29,9 +33,26 @@ export function pageTitleKey(pathname: string): string {
   return TITLES.find(([pattern]) => pattern.test(pathname))?.[1] ?? 'notFound';
 }
 
-export function usePageTitle(pathname: string): void {
+/**
+ * Заголовок поверх заголовка по пути. Нужен экрану, который рисуется на чужом
+ * адресе: «Нет доступа» на `/admin/staff` (дизайн §7.3). Ставит его раскладка
+ * (`Layout`), а не сам экран: эффект потомка выполняется раньше эффекта
+ * раскладки, и заголовок по пути перекрыл бы его.
+ */
+export const PageTitleOverrideContext = createContext<((key: string | null) => void) | null>(null);
+
+/** Пока экран смонтирован, вкладка называется по `key` из `meta.titles`. */
+export function usePageTitleOverride(key: string): void {
+  const set = useContext(PageTitleOverrideContext);
+  useEffect(() => {
+    set?.(key);
+    return () => set?.(null);
+  }, [set, key]);
+}
+
+export function usePageTitle(pathname: string, override: string | null = null): void {
   const { t, i18n } = useTranslation();
-  const key = pageTitleKey(pathname);
+  const key = override ?? pageTitleKey(pathname);
   useEffect(() => {
     document.title =
       key === 'home' ? t('meta.homeTitle') : `${t(`meta.titles.${key}`)} | ${t('common.appName')}`;

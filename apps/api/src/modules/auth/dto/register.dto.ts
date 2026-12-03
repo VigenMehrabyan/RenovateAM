@@ -11,11 +11,11 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Locale } from '@db/enums';
+import { ARMENIAN_PHONE, PASSWORD_RULE } from '../credential-rules';
 
-/** Телефон Армении: +374 и 8 цифр (US-2). Подтверждение телефона не требуется. */
-export const ARMENIAN_PHONE = /^\+374\d{8}$/;
-/** Пароль: не короче 8 символов, минимум одна буква и одна цифра (US-2). */
-export const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d).{8,}$/;
+// Правила живут в credential-rules.ts: их же берут смена пароля и раздел
+// «Сотрудники». Реэкспорт оставлен для прежних импортов.
+export { ARMENIAN_PHONE, PASSWORD_RULE };
 
 export class RegisterDto {
   @IsString()

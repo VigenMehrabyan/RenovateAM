@@ -41,6 +41,15 @@ export interface ConfirmDialogProps {
   notice?: string | null;
   /** Меняется, когда введённое число нужно очистить (состав изменился). */
   resetKey?: string | number;
+  /**
+   * Куда фокус при открытии. По умолчанию из `tone`: «Отмена» у опасного,
+   * подтверждение у обратимого. `cancel` нужен обратимому действию с
+   * последствиями (новый пароль сотрудника, К-В.1), `field` первому полю
+   * внутри диалога (выбор новой роли).
+   */
+  initialFocus?: 'cancel' | 'confirm' | 'field';
+  /** Подтверждение недоступно по условию страницы (роль не выбрана). */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -68,6 +77,8 @@ export function ConfirmDialog({
   error = null,
   notice = null,
   resetKey,
+  initialFocus,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps): JSX.Element {
@@ -93,7 +104,14 @@ export function ConfirmDialog({
     } else {
       dialog.setAttribute('open', '');
     }
-    (tone === 'danger' ? cancelRef.current : confirmRef.current)?.focus();
+    const focusTo = initialFocus ?? (tone === 'danger' ? 'cancel' : 'confirm');
+    if (focusTo === 'field') {
+      dialog
+        .querySelector<HTMLElement>('.confirm-dialog-body select, .confirm-dialog-body input')
+        ?.focus();
+    } else {
+      (focusTo === 'cancel' ? cancelRef.current : confirmRef.current)?.focus();
+    }
     return () => {
       if (typeof dialog.close === 'function' && dialog.open) dialog.close();
       restoreFocus(opener);
@@ -128,7 +146,7 @@ export function ConfirmDialog({
 
   const typedValue = parseTypedCount(typed);
   const countOk = requireCount === null || typedValue === requireCount;
-  const canConfirm = countOk && !pending && !loading;
+  const canConfirm = countOk && !pending && !loading && !confirmDisabled;
   const hintId = `${fieldId}-hint`;
 
   // Двойное нажатие держит замок в `useBulkConfirm`, у самого запроса:

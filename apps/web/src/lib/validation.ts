@@ -8,9 +8,42 @@ import { z } from 'zod';
 /** Армянский номер: +374 и восемь цифр (MVP US-2). */
 export const ARMENIAN_PHONE_PATTERN = /^\+374\d{8}$/;
 
-/** Пароль: ≥8 символов, минимум одна буква и одна цифра. */
-export const PASSWORD_LETTER = /[A-Za-zА-Яа-яԱ-Ֆա-ֆ]/;
+/**
+ * Пароль: не короче 8 символов, минимум одна **латинская** буква и одна цифра.
+ * Ровно правило сервера (`PASSWORD_RULE` в `register.dto.ts`): раньше сайт
+ * считал буквой и кириллицу, и армянские буквы, пропускал «Пароль123», а
+ * сервер отвечал ошибкой. Решение заказчика (план 2026-12-admin-users, §7,
+ * ответ 3): везде, где проверяется пароль, буква значит A-Z или a-z.
+ */
+export const PASSWORD_LETTER = /[A-Za-z]/;
 export const PASSWORD_DIGIT = /\d/;
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 200;
+
+/**
+ * Приводит армянский номер к `+374XXXXXXXX` или возвращает `null`.
+ *
+ * Принимаются `099...`, `+374 99 ...`, `00374...`, пробелы, дефисы и скобки:
+ * так номер пишут люди. Общая для чата и формы сотрудника (контракт чата
+ * §5.1 «Контакты», план 2026-12-admin-users К-А.8): на сервер уходит уже
+ * приведённая строка.
+ */
+export function normalizeArmenianPhone(raw: string): string | null {
+  // Разделители: всё, что человек ставит ради читаемости.
+  const compact = raw.replace(/[\s()\u2010-\u2015-]/g, '');
+  if (!/^\+?\d+$/.test(compact)) return null;
+
+  const digits = compact.replace(/^\+/, '');
+  let national: string;
+  if (digits.startsWith('00374')) national = digits.slice(5);
+  else if (digits.startsWith('374')) national = digits.slice(3);
+  // Местная запись: ведущий ноль заменяется кодом страны.
+  else if (digits.startsWith('0')) national = digits.slice(1);
+  else national = digits;
+
+  const normalized = `+374${national}`;
+  return ARMENIAN_PHONE_PATTERN.test(normalized) ? normalized : null;
+}
 
 export const calculatorSchema = z.object({
   areaSqm: z
@@ -68,7 +101,7 @@ export const registerSchema = z.object({
   password: z
     .string()
     .min(1, 'auth.validation.passwordRequired')
-    .min(8, 'auth.validation.passwordShort')
+    .min(PASSWORD_MIN_LENGTH, 'auth.validation.passwordShort')
     .regex(PASSWORD_LETTER, 'auth.validation.passwordWeak')
     .regex(PASSWORD_DIGIT, 'auth.validation.passwordWeak'),
 });
@@ -120,7 +153,7 @@ export const resetPasswordSchema = z
     password: z
       .string()
       .min(1, 'auth.validation.passwordRequired')
-      .min(8, 'auth.validation.passwordShort')
+      .min(PASSWORD_MIN_LENGTH, 'auth.validation.passwordShort')
       .regex(PASSWORD_LETTER, 'auth.validation.passwordWeak')
       .regex(PASSWORD_DIGIT, 'auth.validation.passwordWeak'),
     passwordConfirm: z.string().min(1, 'auth.validation.passwordConfirmRequired'),
@@ -131,6 +164,86 @@ export const resetPasswordSchema = z
   });
 
 export type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
+
+/**
+ * Обязательная смена временного пароля (план 2026-12-admin-users, Р-4, К-Б.12).
+ * Текущий (временный) пароль обязателен: смену с чужой незакрытой вкладки
+ * сделать нельзя. Совпадение нового с текущим ловится до запроса, сервер
+ * отвечает на то же `PASSWORD_SAME_AS_CURRENT`.
+ */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z
+      .string()
+      .min(1, 'auth.validation.passwordRequired')
+      .max(PASSWORD_MAX_LENGTH, 'auth.validation.passwordLong'),
+    newPassword: z
+      .string()
+      .min(1, 'auth.validation.passwordRequired')
+      .min(PASSWORD_MIN_LENGTH, 'auth.validation.passwordShort')
+      .max(PASSWORD_MAX_LENGTH, 'auth.validation.passwordLong')
+      .regex(PASSWORD_LETTER, 'auth.validation.passwordWeak')
+      .regex(PASSWORD_DIGIT, 'auth.validation.passwordWeak'),
+    newPasswordConfirm: z.string().min(1, 'auth.validation.passwordConfirmRequired'),
+  })
+  .superRefine((values, ctx) => {
+    if (values.newPassword !== '' && values.newPassword === values.currentPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['newPassword'],
+        message: 'auth.validation.passwordSameAsCurrent',
+      });
+    }
+    if (values.newPasswordConfirm !== '' && values.newPasswordConfirm !== values.newPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['newPasswordConfirm'],
+        message: 'auth.validation.passwordMismatch',
+      });
+    }
+  });
+
+export type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
+
+/**
+ * Имя сотрудника (контракт §3.3): буквы латиницы, кириллицы, армянского,
+ * пробел, дефис, апостроф и точка; первая буква обязательна.
+ */
+const STAFF_NAME_PATTERN = /^[A-Za-zА-Яа-яЁёԱ-Ֆա-ֆև][A-Za-zА-Яа-яЁёԱ-Ֆա-ֆև '.-]*$/;
+
+/**
+ * Форма сотрудника: создание и правка (К-А.6-К-А.9). Все поля проверяются
+ * сразу, одним проходом (К-А.10). Телефон принимается в любой привычной
+ * записи и уходит на сервер приведённым (`normalizeArmenianPhone`).
+ *
+ * Имена полей нарочно не `email` и `phone`: по стандартным именам браузер
+ * подставляет данные самого владельца вопреки `autocomplete="off"`, а
+ * владелец вводит чужие (дизайн §3.2). В тело запроса они переводятся в
+ * имена контракта.
+ */
+export const staffSchema = z.object({
+  staffFullName: z
+    .string()
+    .trim()
+    .min(1, 'auth.validation.fullNameRequired')
+    .min(2, 'auth.validation.fullNameShort')
+    .max(200, 'auth.validation.fullNameLong')
+    .regex(STAFF_NAME_PATTERN, 'admin.staff.validation.fullNameChars'),
+  staffEmail: z
+    .string()
+    .trim()
+    .min(1, 'auth.validation.emailRequired')
+    .max(320, 'auth.validation.emailInvalid')
+    .email('auth.validation.emailInvalid'),
+  staffPhone: z
+    .string()
+    .trim()
+    .min(1, 'auth.validation.phoneRequired')
+    .refine((value) => normalizeArmenianPhone(value) !== null, 'auth.validation.phoneInvalid'),
+  staffRole: z.string().min(1, 'admin.staff.fields.roleRequired'),
+});
+
+export type StaffValues = z.infer<typeof staffSchema>;
 
 export const decisionSchema = z
   .object({

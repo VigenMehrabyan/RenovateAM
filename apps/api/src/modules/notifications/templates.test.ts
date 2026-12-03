@@ -2,13 +2,32 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Locale } from '@db/enums';
-import { renderTemplate } from './templates';
+import { formatYerevanTime, renderTemplate } from './templates';
 import type { NotificationEvent } from './public';
 
 const LOCALES: Locale[] = ['RU', 'HY', 'EN'];
 const LINK = 'https://renovateam.am/verify?token=abc123';
 const RESET_LINK = 'https://renovateam.am/reset?token=abc123';
 const ADMIN_LINK = 'https://renovateam.am/admin/chat/0b2f17c0-0000-4000-8000-000000000001';
+const LOGIN_LINK = 'https://renovateam.am/login';
+const PASSWORD = 'Xk7pQ2mZ9aRt4w';
+/** 6 декабря 2026, 14:37 UTC: в Ереване (UTC+4) 18:37. */
+const EXPIRES_AT = new Date('2026-12-06T14:37:00Z');
+
+/** Письма сотрудникам с временным паролем: создание и новый пароль. */
+function staffEvents(locale: Locale): NotificationEvent[] {
+  return (['STAFF_INVITE', 'STAFF_TEMP_PASSWORD'] as const).map((type) => ({
+    type,
+    to: 'anna@example.com',
+    locale,
+    fullName: 'Анна Петросян',
+    role: 'ADMIN',
+    login: 'anna@example.com',
+    temporaryPassword: PASSWORD,
+    expiresAt: EXPIRES_AT,
+    loginLink: LOGIN_LINK,
+  }));
+}
 
 /** По одному событию каждого типа — на одной локали. */
 function events(locale: Locale): NotificationEvent[] {
@@ -211,7 +230,7 @@ describe('шаблоны писем', () => {
 
   it('для всех локалей и типов событий заполнены subject, text и html', () => {
     for (const locale of LOCALES) {
-      for (const event of events(locale)) {
+      for (const event of [...events(locale), ...staffEvents(locale)]) {
         const message = renderTemplate(event);
 
         expect(message.subject.trim().length, `${locale}/${event.type} subject`).toBeGreaterThan(0);
@@ -221,7 +240,82 @@ describe('шаблоны писем', () => {
     }
   });
 
-  it('во всех письмах — общий макет: шапка, оговорка о ценах и просьба игнорировать', () => {
+  it('шапка общая у всех писем, включая письма сотрудникам', () => {
+    for (const locale of LOCALES) {
+      for (const event of [...events(locale), ...staffEvents(locale)]) {
+        const { html } = renderTemplate(event);
+        expect(html.startsWith('<!doctype html>')).toBe(true);
+        expect(html).toContain('>RenovateAM<');
+        expect(html).toContain('max-width:600px');
+      }
+    }
+  });
+
+  it('письма сотрудникам: без оговорки о ценах и со своей строкой вместо «если не запрашивали»', () => {
+    for (const locale of LOCALES) {
+      for (const event of staffEvents(locale)) {
+        const { html, text } = renderTemplate(event);
+        for (const body of [html, text]) {
+          expect(body, `${locale}/${event.type}`).not.toContain(DISCLAIMER[locale]);
+          expect(body, `${locale}/${event.type}`).not.toContain(IGNORE[locale]);
+          expect(body, `${locale}/${event.type}`).toContain(STAFF_IGNORE[locale]);
+        }
+      }
+    }
+  });
+
+  it('письма сотрудникам: пароль, срок по Еревану и ссылка на /login в HTML и в тексте', () => {
+    for (const locale of LOCALES) {
+      for (const event of staffEvents(locale)) {
+        const { html, text, subject } = renderTemplate(event);
+        const where = `${locale}/${event.type}`;
+        // Пароль отдельной строкой текста и моноширинным блоком в HTML.
+        expect(text, where).toContain(`${SECRET_LABEL[locale]}: ${PASSWORD}`);
+        expect(html, where).toMatch(new RegExp(`user-select:all;">${PASSWORD}</span>`));
+        expect(html, where).toContain('monospace');
+        // Срок: 14:37 UTC это 18:37 в Ереване, с пометкой.
+        for (const body of [html, text]) {
+          expect(body, where).toContain('06.12.2026 18:37');
+          expect(body, where).toContain(YEREVAN[locale]);
+          expect(body, where).toContain(LOGIN_LINK);
+          expect(body, where).toContain('anna@example.com');
+          // Роль называет только письмо о создании (дизайн §10.6).
+          if (event.type === 'STAFF_INVITE') expect(body, where).toContain(ROLE[locale]);
+        }
+        expect(html, where).toContain(`href="${LOGIN_LINK}"`);
+        expect(subject, where).toContain('RenovateAM');
+        // Пароль не в теме: тема видна в списке писем и в уведомлениях телефона.
+        expect(subject, where).not.toContain(PASSWORD);
+      }
+    }
+  });
+
+  it('создание и новый пароль различаются темой и первым абзацем', () => {
+    const [invite, reset] = staffEvents('RU').map(renderTemplate);
+    expect(invite!.subject).toBe('RenovateAM: доступ в админку');
+    expect(reset!.subject).toBe('RenovateAM: новый временный пароль');
+    expect(invite!.text).toContain('Для вас создана учётная запись');
+    expect(reset!.text).toContain('Прежний пароль больше не действует');
+  });
+
+  it('пароль и имя в письме сотруднику экранируются', () => {
+    const [event] = staffEvents('RU');
+    const message = renderTemplate({
+      ...event!,
+      fullName: '<b>Анна</b>',
+      temporaryPassword: '<i>x</i>',
+    } as NotificationEvent);
+    expect(message.html).not.toContain('<b>Анна</b>');
+    expect(message.html).not.toContain('<i>x</i>');
+    expect(message.html).toContain('&lt;i&gt;x&lt;/i&gt;');
+  });
+
+  it('срок по Еревану: UTC+4 без перехода на летнее время', () => {
+    expect(formatYerevanTime(new Date('2026-12-31T20:05:00Z'))).toBe('01.01.2027 00:05');
+    expect(formatYerevanTime(new Date('2026-07-01T00:00:00Z'))).toBe('01.07.2026 04:00');
+  });
+
+  it('во всех письмах клиентам и менеджеру — общий макет: шапка, оговорка о ценах и просьба игнорировать', () => {
     for (const locale of LOCALES) {
       for (const event of events(locale)) {
         const { html, text } = renderTemplate(event);
@@ -266,6 +360,30 @@ const IGNORE: Record<Locale, string> = {
   RU: 'просто проигнорируйте его',
   HY: 'պարզապես անտեսեք այն',
   EN: 'simply ignore it',
+};
+
+const STAFF_IGNORE: Record<Locale, string> = {
+  RU: 'без входа пароль перестанет действовать через 72 часа',
+  HY: 'առանց մուտքի գաղտնաբառը կդադարի գործել 72 ժամից',
+  EN: 'without a sign-in the password stops working in 72 hours',
+};
+
+const SECRET_LABEL: Record<Locale, string> = {
+  RU: 'Временный пароль',
+  HY: 'Ժամանակավոր գաղտնաբառ',
+  EN: 'Temporary password',
+};
+
+const YEREVAN: Record<Locale, string> = {
+  RU: 'время Еревана',
+  HY: 'Երևանի ժամանակով',
+  EN: 'Yerevan time',
+};
+
+const ROLE: Record<Locale, string> = {
+  RU: 'Администратор',
+  HY: 'Ադմինիստրատոր',
+  EN: 'Administrator',
 };
 
 describe('письма без «нейросетевых» знаков', () => {

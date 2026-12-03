@@ -53,6 +53,7 @@ export const API_URL: string =
 
 let accessToken: string | null = null;
 let onSessionLost: (() => void) | null = null;
+let onPasswordChangeRequired: (() => void) | null = null;
 
 /**
  * Поколение сессии. Растёт при каждом выходе. Обновление токена, начатое до
@@ -80,6 +81,16 @@ export function getAccessToken(): string | null {
 /** Подписка на «сессия окончательно потеряна» — используется AuthProvider. */
 export function setSessionLostHandler(handler: (() => void) | null): void {
   onSessionLost = handler;
+}
+
+/**
+ * Подписка на `403 PASSWORD_CHANGE_REQUIRED` (план 2026-12-admin-users, Р-10).
+ * Сервер выставил признак временного пароля, пока экран был открыт (новый
+ * пароль от владельца, вторая вкладка): AuthProvider перечитывает профиль, и
+ * охранник маршрутов уводит на смену пароля. Один механизм на все запросы.
+ */
+export function setPasswordChangeRequiredHandler(handler: (() => void) | null): void {
+  onPasswordChangeRequired = handler;
 }
 
 /* --------------------------------------------------------------------------- */
@@ -220,7 +231,11 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
   }
 
-  if (!response.ok) throw await toApiError(response);
+  if (!response.ok) {
+    const error = await toApiError(response);
+    if (error.code === 'PASSWORD_CHANGE_REQUIRED') onPasswordChangeRequired?.();
+    throw error;
+  }
   if (response.status === 204) return undefined as T;
 
   const text = await response.text();

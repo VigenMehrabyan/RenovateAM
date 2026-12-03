@@ -3,7 +3,7 @@ export function Icon({
   name,
   className = '',
 }: {
-  name: 'arrow' | 'check' | 'clock' | 'calculator' | 'shield' | 'file' | 'x';
+  name: 'arrow' | 'check' | 'circle' | 'clock' | 'calculator' | 'shield' | 'file' | 'x';
   className?: string;
 }): JSX.Element {
   const paths = {
@@ -13,6 +13,8 @@ export function Icon({
       </>
     ),
     check: <path d="m5 12 4 4L19 6" />,
+    // Невыполненное правило пароля (дизайн §6.3).
+    circle: <circle cx="12" cy="12" r="7" />,
     x: <path d="M6 6l12 12M18 6 6 18" />,
     clock: (
       <>

@@ -33,3 +33,17 @@ export function isRecordNotFound(error: unknown): boolean {
 export function isUniqueViolation(error: unknown): boolean {
   return codeOf(error) === 'P2002';
 }
+
+/**
+ * Нарушение уникальности конкретного индекса или ограничения.
+ *
+ * Различается по имени, а не по списку полей: у драйверного адаптера состав
+ * `meta` бывает разным (target, constraint, cause), а имя индекса из
+ * миграции в нём есть всегда.
+ */
+export function isUniqueViolationOf(error: unknown, constraint: string): boolean {
+  if (!isUniqueViolation(error)) return false;
+  const meta = (error as KnownPrismaError).meta;
+  const message = error instanceof Error ? error.message : '';
+  return JSON.stringify(meta ?? {}).includes(constraint) || message.includes(constraint);
+}

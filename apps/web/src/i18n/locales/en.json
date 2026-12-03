@@ -29,7 +29,10 @@
     "register": "Sign up",
     "logout": "Sign out",
     "menu": "Menu",
-    "calculate": "Get a price"
+    "calculate": "Get a price",
+    "leads": "Leads",
+    "rates": "Rates",
+    "staff": "Staff"
   },
   "lang": {
     "label": "Interface language",
@@ -213,7 +216,7 @@
       "phoneHint": "Armenian format: +374XXXXXXXX",
       "address": "Property address",
       "password": "Password",
-      "passwordHint": "At least 8 characters, one letter and one digit",
+      "passwordHint": "At least 8 characters, one Latin letter (A-Z) and one digit",
       "passwordShow": "Show password",
       "passwordHide": "Hide password",
       "passwordConfirm": "Repeat password"
@@ -229,9 +232,12 @@
       "addressShort": "At least 5 characters",
       "passwordRequired": "Choose a password",
       "passwordShort": "At least 8 characters",
-      "passwordWeak": "Needs at least one letter and one digit",
+      "passwordWeak": "Needs at least one Latin letter (A-Z) and one digit",
       "passwordConfirmRequired": "Repeat the password",
-      "passwordMismatch": "Passwords do not match"
+      "passwordMismatch": "Passwords do not match",
+      "passwordLong": "No more than 200 characters",
+      "fullNameLong": "No more than 200 characters",
+      "passwordSameAsCurrent": "The new password matches the temporary one. Choose another."
     },
     "verify": {
       "title": "E-mail verification",
@@ -282,6 +288,27 @@
       "usedTitle": "The link has already been used",
       "usedText": "This link has already been used to change the password. If that was not you, request a new one.",
       "requestNew": "Request a new link"
+    },
+    "passwordRules": {
+      "label": "Password requirements",
+      "length": "At least 8 characters",
+      "letter": "At least one Latin letter (A-Z)",
+      "digit": "At least one digit",
+      "met": "met",
+      "unmet": "not met"
+    },
+    "changePassword": {
+      "title": "Set your password",
+      "lead": "You signed in with the temporary password from the email. To start working, replace it with your own: the temporary one then stops working.",
+      "signedInAs": "Signed in as {{email}}",
+      "redirectNotice": "Set your password first. Then the page you were opening will open.",
+      "current": "Temporary password from the email",
+      "new": "New password",
+      "confirm": "Repeat the new password",
+      "submit": "Save password",
+      "expiredTitle": "The temporary password has expired",
+      "expiredText": "Ask the owner to send a new password, or restore your password by email.",
+      "restore": "Restore password"
     }
   },
   "request": {
@@ -470,7 +497,8 @@
         "decisionCleared": "The client decision will be cleared, its text stays in the log. The client can decide again once the request is back in Quote ready."
       },
       "log": {
-        "manual": "manually"
+        "manual": "manually",
+        "deletedActor": "(deleted)"
       },
       "notFoundTitle": "Request not found",
       "notFoundBody": "It may have been deleted, or the link is wrong."
@@ -630,6 +658,110 @@
       "leadsTitle_few": "Delete {{count}} leads forever?",
       "leadsTitle_many": "Delete {{count}} leads forever?",
       "leadsTitle_other": "Delete {{count}} leads forever?"
+    },
+    "staff": {
+      "title": "Staff",
+      "lead": "Administrators work with requests, leads and the archive. Rates and this section are available only to you.",
+      "add": "Add employee",
+      "columns": {
+        "person": "Employee",
+        "phone": "Phone",
+        "role": "Role",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "you": "You",
+      "openRow": "Open employee card: {{name}}",
+      "roles": {
+        "SUPER_ADMIN": "Super admin",
+        "ADMIN": "Administrator",
+        "ESTIMATOR": "Estimator"
+      },
+      "status": {
+        "ACTIVE": "Active",
+        "PENDING": "Awaiting password change",
+        "EXPIRED": "Password expired",
+        "MAIL_FAILED": "Email not sent",
+        "pendingUntil": "Password valid until {{date}}",
+        "expiredHint": "Send a new password"
+      },
+      "actions": {
+        "newPassword": "New password",
+        "newPasswordFor": "New password: {{name}}",
+        "delete": "Delete",
+        "deleteFor": "Delete: {{name}}"
+      },
+      "emptyTitle": "No other employees yet.",
+      "emptyBody": "Add an administrator. They will get an email with a temporary password.",
+      "back": "Back to staff",
+      "newTitle": "New employee",
+      "addedOn": "Added: {{date}}",
+      "fields": {
+        "fullName": "Full name",
+        "email": "Email",
+        "emailHintCreate": "The email with a temporary password goes here.",
+        "emailHintEdit": "Sign-in uses this address only.",
+        "emailOwnLocked": "You cannot change your own email here: it is used to restore your password.",
+        "phone": "Phone",
+        "phoneHint": "Armenian number, for example +374 91 123456 or 091 123456",
+        "role": "Role",
+        "roleOnly": "No other roles yet.",
+        "rolePlaceholder": "Choose a role",
+        "roleRequired": "Choose a role"
+      },
+      "validation": {
+        "fullNameChars": "Letters, spaces, hyphens, apostrophes and dots only, starting with a letter"
+      },
+      "errors": {
+        "emailTaken": "This address is already used by another account."
+      },
+      "emailChangeNote": "After saving, the employee signs in with the new address only, and their open sessions end. The password is not sent to the new address automatically: send a new password if needed.",
+      "createNote": "After you create the account, the employee gets an email with a temporary password. It is valid for {{hours}} hours and must be replaced with their own at the first sign-in.",
+      "create": "Create",
+      "creating": "Creating...",
+      "maybeCreated": "The employee may already have been created by the previous attempt. Check the list: if they are there, send them a new password.",
+      "pendingNote": "The employee has not changed the temporary password yet. It is valid until {{date}}.",
+      "expiredNote": "The temporary password expired on {{date}}. Send a new password so the employee can sign in.",
+      "access": "Access",
+      "sendNewPassword": "Send a new password",
+      "sendNewPasswordHint": "The current password and the employee's open sessions will stop working.",
+      "deleteEmployee": "Delete employee",
+      "deleteHint": "Access closes at once. The name stays in the request history.",
+      "changeRole": "Change role",
+      "ownPasswordNote": "You change your own password with \"Forgot your password?\" on the sign-in page.",
+      "ownerLocked": "The owner account cannot be changed.",
+      "notFoundTitle": "Employee not found",
+      "notFoundBody": "They may have been deleted, or the link is wrong.",
+      "confirm": {
+        "passwordTitle": "Send a new password?",
+        "passwordWarning": "The current password and all of the employee's open sessions stop working at once.",
+        "passwordBody": "The new temporary password is emailed to {{email}}. It is valid for {{hours}} hours and must be replaced at sign-in.",
+        "send": "Send",
+        "sending": "Sending...",
+        "deleteTitle": "Delete this employee?",
+        "deleteWarning": "The employee's sign-in and open sessions close at once.",
+        "keepsTitle": "Stays in the history",
+        "keepsName": "The name in request status history and in the action log",
+        "keepsWork": "Discussion messages, quotes and uploaded files",
+        "freed": "The email and phone are freed: you can use them for a new employee right away.",
+        "noRestore": "A deleted employee cannot be restored. To give access again, add them anew.",
+        "delete": "Delete",
+        "roleTitle": "Change role?",
+        "roleCurrent": "Now: {{role}}",
+        "roleField": "New role",
+        "roleWarning": "Access changes at once: the employee's open sessions end and they must sign in again. The password stays the same.",
+        "roleConfirm": "Change role",
+        "changing": "Changing..."
+      },
+      "mailFailed": {
+        "title": "The password email was not sent",
+        "afterCreate": "Account created: {{name}}. The mail service did not accept the email to {{email}}, the password went nowhere. Send the email again: a new temporary password will be created.",
+        "afterReset": "A new password was created, the old one no longer works. The mail service did not accept the email to {{email}}. Send the email again.",
+        "stored": "{{name}}: the mail service did not accept the last password email to {{email}}, so the employee cannot sign in. Send the email again: a new temporary password will be created.",
+        "again": "Failed again. Check the email address or try again in a few minutes.",
+        "resend": "Send again",
+        "editEmail": "Change email"
+      }
     }
   },
   "errors": {
@@ -669,7 +801,15 @@
     "CHAT_CONTACTS_REQUIRED": "To call a specialist, please leave your contact details.",
     "CHAT_SESSION_EXHAUSTED": "This conversation has too many messages. Leave a request or call us, we will answer by voice.",
     "SELECTION_CHANGED": "The selection has changed. Check and confirm again.",
-    "SELECTION_TOO_LARGE": "Too many selected: up to 500 at a time. Narrow the filters."
+    "SELECTION_TOO_LARGE": "Too many selected: up to 500 at a time. Narrow the filters.",
+    "PHONE_ALREADY_USED": "Another employee already has this phone number.",
+    "ROLE_NOT_ASSIGNABLE": "This role cannot be assigned. Reload the page and try again.",
+    "SELF_ACTION_FORBIDDEN": "You cannot do this with your own account.",
+    "SUPER_ADMIN_PROTECTED": "The owner account cannot be changed.",
+    "TEMP_PASSWORD_EXPIRED": "The temporary password has expired. Ask for a new one or restore your password by email.",
+    "PASSWORD_CHANGE_REQUIRED": "Replace the temporary password with your own first.",
+    "CURRENT_PASSWORD_WRONG": "The current password is wrong.",
+    "PASSWORD_SAME_AS_CURRENT": "The new password matches the current one. Choose another."
   },
   "notFound": {
     "title": "Page not found",
@@ -699,7 +839,8 @@
     "roles": {
       "CLIENT": "Client",
       "ESTIMATOR": "Estimator",
-      "ADMIN": "Administrator"
+      "ADMIN": "Administrator",
+      "SUPER_ADMIN": "Super admin"
     },
     "deletedAuthor": "Account deleted"
   },
@@ -752,7 +893,12 @@
       "admin": "Requests",
       "adminRates": "Rates",
       "adminChat": "Visitor chat",
-      "notFound": "Page not found"
+      "notFound": "Page not found",
+      "adminStaff": "Staff",
+      "adminStaffNew": "New employee",
+      "adminStaffEdit": "Employee",
+      "changePassword": "Change password",
+      "forbidden": "No access"
     }
   },
   "toast": {
@@ -761,6 +907,18 @@
     "requestArchived": "Request No. {{number}} archived",
     "requestDeleted": "Request No. {{number}} deleted",
     "requestRestored": "Request No. {{number}} restored",
-    "leadDeleted": "Conversation deleted"
+    "leadDeleted": "Conversation deleted",
+    "staffCreated": "Employee added: {{name}}. The temporary password was emailed to {{email}}.",
+    "staffSaved": "Changes saved.",
+    "staffPasswordSent": "A new password was sent to {{email}}.",
+    "staffDeleted": "Employee deleted: {{name}}.",
+    "staffGone": "This employee no longer exists: the list was refreshed.",
+    "staffRoleChanged": "Role changed: {{name}}, {{role}}.",
+    "passwordChanged": "Password saved."
+  },
+  "forbidden": {
+    "title": "No access",
+    "body": "Your account has no access to this section. If you need it for work, ask the owner.",
+    "back": "To requests"
   }
 }

@@ -14,12 +14,12 @@ import {
 } from '@modules/notifications/public';
 import { PRICING_PUBLIC_SERVICE, type PricingPublicService } from '@modules/pricing/public';
 import { AuthRepository } from './auth.repository';
+import { BCRYPT_COST } from './credential-rules';
+import type { ChangePasswordDto } from './dto/change-password.dto';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
-import type { AuthPublicService, PublicUser } from './public';
-
-/** Стоимость bcrypt. MVP требует ≥10. */
-const BCRYPT_COST = 12;
+import type { AuthPublicService, PublicUser, SessionState } from './public';
+import { isTempPasswordExpired } from './staff/temp-password';
 /** Срок жизни ссылки верификации — 24 часа (US-2). */
 export const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 /**
@@ -42,6 +42,12 @@ export interface TokenPair {
   accessToken: string;
   refreshToken: string;
   refreshExpiresAt: Date;
+}
+
+/** Профиль для GET /auth/me: публичный профиль плюс состояние пароля. */
+export interface OwnProfile extends Omit<PublicUser, 'deleted'> {
+  mustChangePassword: boolean;
+  tempPasswordExpiresAt: string | null;
 }
 
 @Injectable()
@@ -200,7 +206,8 @@ export class AuthService implements AuthPublicService {
    */
   async forgotPassword(email: string): Promise<void> {
     const user = await this.repository.findUserByEmail(email.toLowerCase());
-    if (!user) {
+    // Удалённый сотрудник по обезличенному адресу тоже «неизвестен» (К-Е.4).
+    if (!user || user.deletedAt) {
       // В лог — да, в ответ — нет: логи внутренние, ответ виден снаружи.
       this.logger.log('event=password_reset_requested user=unknown');
       return;
@@ -272,12 +279,78 @@ export class AuthService implements AuthPublicService {
     const user = await this.repository.findUserByEmail(dto.email.toLowerCase());
     // Ответ одинаков для «нет пользователя» и «неверный пароль».
     const valid = user ? await bcrypt.compare(dto.password, user.passwordHash) : false;
-    if (!user || !valid) {
+    // Удалённый получает тот же ответ, что неверный пароль, без «аккаунт
+    // удалён» (К-Е.4). По прежней почте его и не найти: почта обезличена.
+    if (!user || !valid || user.deletedAt) {
       throw new AppException(401, ErrorCode.INVALID_CREDENTIALS, 'Invalid email or password');
+    }
+    // Проверка срока ПОСЛЕ сверки пароля: до неё ответ выдавал бы, что
+    // учётная запись существует.
+    if (isTempPasswordExpired(user, new Date())) {
+      this.logger.warn(`event=temp_password_expired_login user=${user.id}`);
+      throw new AppException(403, ErrorCode.TEMP_PASSWORD_EXPIRED, 'Temporary password expired');
     }
 
     const tokens = await this.issueTokenPair(user, randomUUID(), meta);
-    return { tokens, user: toPublicUser(user) };
+    return { tokens, user: toPublicUser(user), mustChangePassword: user.mustChangePassword };
+  }
+
+  /**
+   * Смена своего пароля (POST /auth/change-password, план Р-4).
+   *
+   * Порядок проверок: истёкший временный пароль (403), неверный текущий
+   * (422), новый равен текущему (422). Успех: новый хеш, признак снят, все
+   * refresh-токены отозваны, и этой сессии выдаётся новая пара в новой
+   * цепочке, как при входе: человек остаётся внутри.
+   */
+  async changePassword(
+    userId: string,
+    dto: ChangePasswordDto,
+    meta: { userAgent?: string; ip?: string },
+  ) {
+    const user = await this.repository.findUserById(userId);
+    if (!user || user.deletedAt) {
+      throw new AppException(401, ErrorCode.INVALID_CREDENTIALS, 'Session is no longer valid');
+    }
+    if (isTempPasswordExpired(user, new Date())) {
+      throw new AppException(403, ErrorCode.TEMP_PASSWORD_EXPIRED, 'Temporary password expired');
+    }
+    if (!(await bcrypt.compare(dto.currentPassword, user.passwordHash))) {
+      throw new AppException(422, ErrorCode.CURRENT_PASSWORD_WRONG, 'Current password is wrong', {
+        details: [{ field: 'currentPassword', code: 'WRONG' }],
+      });
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw new AppException(
+        422,
+        ErrorCode.PASSWORD_SAME_AS_CURRENT,
+        'New password equals the current one',
+        { details: [{ field: 'newPassword', code: 'SAME' }] },
+      );
+    }
+
+    const changed = await this.repository.changeOwnPassword(
+      user.id,
+      user.passwordHash,
+      await bcrypt.hash(dto.newPassword, BCRYPT_COST),
+      new Date(),
+    );
+    if (!changed) {
+      // Хеш сменился между проверкой и записью: выпущен новый временный
+      // пароль, и проверенный текущий пароль уже не текущий.
+      throw new AppException(422, ErrorCode.CURRENT_PASSWORD_WRONG, 'Current password is wrong', {
+        details: [{ field: 'currentPassword', code: 'WRONG' }],
+      });
+    }
+
+    const fresh = await this.repository.findUserById(user.id);
+    if (!fresh) {
+      throw new AppException(401, ErrorCode.INVALID_CREDENTIALS, 'Session is no longer valid');
+    }
+    const tokens = await this.issueTokenPair(fresh, randomUUID(), meta);
+    const event = fresh.role === UserRole.CLIENT ? 'password_changed' : 'staff_password_changed';
+    this.logger.log(`event=${event} user=${fresh.id}`);
+    return { tokens, user: toPublicUser(fresh), mustChangePassword: fresh.mustChangePassword };
   }
 
   /** Ротация: старый токен гасится, новый выдаётся в той же цепочке. */
@@ -302,7 +375,10 @@ export class AuthService implements AuthPublicService {
     }
 
     const user = await this.repository.findUserById(record.userId);
-    if (!user) throw new AppException(401, ErrorCode.REFRESH_INVALID, 'Refresh token is invalid');
+    // Удалённый и истёкший временный пароль не открывают ничего (К-Е.4, Р-4).
+    if (!user || user.deletedAt || isTempPasswordExpired(user, now)) {
+      throw new AppException(401, ErrorCode.REFRESH_INVALID, 'Refresh token is invalid');
+    }
 
     await this.repository.revokeRefreshToken(record.id, now);
     return this.issueTokenPair(user, record.familyId, meta);
@@ -354,6 +430,28 @@ export class AuthService implements AuthPublicService {
     return user ? toPublicUser(user) : null;
   }
 
+  /** Свой профиль для GET /auth/me. Удалённый своего профиля не получает. */
+  async getOwnProfile(userId: string): Promise<OwnProfile | null> {
+    const user = await this.repository.findUserById(userId);
+    if (!user || user.deletedAt) return null;
+    const { deleted: _deleted, ...profile } = toPublicUser(user);
+    return {
+      ...profile,
+      mustChangePassword: user.mustChangePassword,
+      tempPasswordExpiresAt: user.tempPasswordExpiresAt?.toISOString() ?? null,
+    };
+  }
+
+  async getSessionState(userId: string): Promise<SessionState | null> {
+    const state = await this.repository.findSessionState(userId);
+    if (!state) return null;
+    return {
+      role: state.role,
+      deleted: state.deletedAt !== null,
+      mustChangePassword: state.mustChangePassword,
+    };
+  }
+
   async isEmailVerified(userId: string): Promise<boolean> {
     const user = await this.repository.findUserById(userId);
     return user?.emailVerifiedAt !== null && user !== null;
@@ -386,5 +484,6 @@ function toPublicUser(user: User): PublicUser {
     role: user.role,
     locale: user.locale,
     emailVerified: user.emailVerifiedAt !== null,
+    deleted: user.deletedAt !== null,
   };
 }

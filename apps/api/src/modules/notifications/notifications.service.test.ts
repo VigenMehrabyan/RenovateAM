@@ -33,7 +33,11 @@ describe('NotificationsService', () => {
 
   it('канал отказал → accepted: false, исключение наружу не выходит', async () => {
     const service = new NotificationsService([channel('broken', 'throws')]);
-    await expect(service.send(EVENT)).resolves.toEqual({ accepted: false });
+    const delivery = await service.send(EVENT);
+    expect(delivery.accepted).toBe(false);
+    // Текст отказа провайдера доходит до вызывающего для его лога: чужая
+    // ошибка попадает в лог дословно (docs/INCIDENTS.md, Telegram и Anthropic).
+    expect(delivery.error).toBe('broken: провайдер отказал');
   });
 
   it('хватает одного сработавшего канала из двух', async () => {
@@ -45,6 +49,9 @@ describe('NotificationsService', () => {
     const service = new NotificationsService([
       { name: 'silent', supports: () => false, send: vi.fn(() => Promise.resolve()) },
     ]);
-    await expect(service.send(EVENT)).resolves.toEqual({ accepted: false });
+    await expect(service.send(EVENT)).resolves.toEqual({
+      accepted: false,
+      error: 'no channel supports the event',
+    });
   });
 });

@@ -18,6 +18,12 @@ import type {
   RequestsBulkBody,
   RequestsPreview,
   RequestsPreviewBody,
+  StaffDetailResponse,
+  StaffListResponse,
+  StaffMember,
+  StaffPasswordResult,
+  CreateStaffBody,
+  UpdateStaffBody,
   UploadUrlResponse,
 } from './api-types';
 import { apiRequest, setAccessToken } from './http';
@@ -90,6 +96,20 @@ export const authApi = {
       body: { token, password },
       skipRefresh: true,
     }),
+
+  /**
+   * Смена своего пароля (контракт §3.3). Ответ той же формы, что у входа:
+   * новая пара токенов без признака временного пароля, человек остаётся
+   * внутри. Значения полей в кеш запросов не попадают: это не `useQuery`.
+   */
+  changePassword: async (currentPassword: string, newPassword: string): Promise<LoginResponse> => {
+    const result = await apiRequest<LoginResponse>('/auth/change-password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    });
+    setAccessToken(result.accessToken);
+    return result;
+  },
 
   resendVerification: () =>
     apiRequest<{ sent: true; nextAllowedAt: string }>('/auth/resend-verification', {
@@ -279,4 +299,34 @@ export const adminApi = {
       method: 'PUT',
       body: payload,
     }),
+};
+
+/* --------------------------------- staff ----------------------------------- */
+
+/**
+ * Раздел «Сотрудники» (план 2026-12-admin-users, контракт §3.3). Пароля нет
+ * ни в одном ответе: он уходит письмом самому сотруднику, сайт видит только
+ * исход письма (`passwordEmailSent`).
+ */
+export const staffApi = {
+  list: () => apiRequest<StaffListResponse>('/admin/staff'),
+
+  byId: (id: string) => apiRequest<StaffDetailResponse>(`/admin/staff/${id}`),
+
+  create: (body: CreateStaffBody) =>
+    apiRequest<StaffPasswordResult>('/admin/staff', { method: 'POST', body }),
+
+  update: (id: string, body: UpdateStaffBody) =>
+    apiRequest<{ staff: StaffMember }>(`/admin/staff/${id}`, { method: 'PATCH', body }),
+
+  changeRole: (id: string, role: string) =>
+    apiRequest<{ staff: StaffMember; changed: boolean }>(`/admin/staff/${id}/role`, {
+      method: 'PATCH',
+      body: { role },
+    }),
+
+  resetPassword: (id: string) =>
+    apiRequest<StaffPasswordResult>(`/admin/staff/${id}/temporary-password`, { method: 'POST' }),
+
+  remove: (id: string) => apiRequest<void>(`/admin/staff/${id}`, { method: 'DELETE' }),
 };

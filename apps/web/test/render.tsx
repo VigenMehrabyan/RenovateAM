@@ -8,7 +8,7 @@ import i18n from '@/i18n';
 import { AuthProvider } from '@/features/auth/auth-context';
 import type { AuthUser, Permission, UserRole } from '@/lib/api-types';
 
-/** Все права контракта (§3.1): ADMIN получает их все. */
+/** Все права контракта (§3.1): SUPER_ADMIN (владелец) получает их все. */
 export const ALL_PERMISSIONS: readonly Permission[] = [
   'admin.access',
   'requests.read_all',
@@ -28,10 +28,28 @@ export const ALL_PERMISSIONS: readonly Permission[] = [
   'pricing.rates.write',
   'users.read',
   'files.download_any',
+  'staff.read',
+  'staff.create',
+  'staff.update',
+  'staff.password.reset',
+  'staff.role.change',
+  'staff.delete',
+];
+
+/** Права только владельца (план 2026-12-admin-users, Р-1): у ADMIN их нет. */
+export const SUPER_ADMIN_ONLY: readonly Permission[] = [
+  'pricing.rates.read',
+  'pricing.rates.write',
+  'staff.read',
+  'staff.create',
+  'staff.update',
+  'staff.password.reset',
+  'staff.role.change',
+  'staff.delete',
 ];
 
 /**
- * Права по роли ровно как в контракте (§3.1). На сайте этой таблицы нет и
+ * Права по роли ровно как в контракте (§3.1, план 2026-12-admin-users Р-1). На сайте этой таблицы нет и
  * быть не должно: права присылает сервер. Здесь она только затем, чтобы
  * тестовый пользователь получил тот же набор, что дал бы `/auth/me`.
  */
@@ -48,7 +66,8 @@ export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
     'chat.leads.handle',
     'files.download_any',
   ],
-  ADMIN: ALL_PERMISSIONS,
+  ADMIN: ALL_PERMISSIONS.filter((permission) => !SUPER_ADMIN_ONLY.includes(permission)),
+  SUPER_ADMIN: ALL_PERMISSIONS,
 };
 
 export function makeUser(overrides: Partial<AuthUser> = {}): AuthUser {

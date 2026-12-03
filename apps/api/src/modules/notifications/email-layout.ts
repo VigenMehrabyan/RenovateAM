@@ -23,6 +23,7 @@ const LIGHT = '#EDF1EE';
 
 const FONT =
   "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', 'Noto Sans Armenian', Arial, sans-serif";
+const MONO = "'Noto Sans Mono', ui-monospace, Menlo, Consolas, monospace";
 
 /**
  * Экранирование ЛЮБОГО подставляемого значения. Комментарий сметчика и номер
@@ -42,9 +43,15 @@ export function escapeHtml(value: string | number): string {
 export interface LayoutChrome {
   /** Код языка для атрибута `lang`. */
   lang: string;
-  /** Оговорка о предварительном характере цен. */
-  disclaimer: string;
-  /** «Если вы не запрашивали это письмо, просто проигнорируйте его». */
+  /**
+   * Оговорка о предварительном характере цен. `null` у служебных писем
+   * сотрудникам: о ценах в них ничего нет (дизайн админов §9.1).
+   */
+  disclaimer: string | null;
+  /**
+   * «Если вы не запрашивали это письмо, просто проигнорируйте его». У писем
+   * сотрудникам своя строка: письмо никто не запрашивал.
+   */
   ignore: string;
   /** Подводка к продублированному текстом адресу. */
   linkFallback: string;
@@ -55,21 +62,40 @@ export interface EmailContent {
   heading: string;
   /** Абзацы основного текста. Подставляются как есть — экранируются здесь. */
   paragraphs: string[];
+  /**
+   * Секрет (временный пароль): моноширинный блок после основных абзацев,
+   * выделяется одним касанием. Значение экранируется, как всё остальное; в
+   * текстовой версии отдельная строка «подпись: значение».
+   */
+  secret?: { label: string; value: string };
+  /** Абзацы после блока секрета. */
+  afterSecret?: string[];
   /** Действие: крупная ссылка-кнопка и продублированный текстом адрес. */
   action?: { label: string; url: string };
 }
 
 export function renderHtml(content: EmailContent, chrome: LayoutChrome): string {
-  const paragraphs = content.paragraphs
-    .map((paragraph, index) => {
-      const last = index === content.paragraphs.length - 1 && !content.action;
-      return `<p style="margin:0 0 ${last ? '0' : '16px'};font:400 16px/1.6 ${FONT};color:#10201C;">${escapeHtml(
-        paragraph,
-      ).replace(/\n/g, '<br />')}</p>`;
-    })
-    .join('');
+  const after = content.afterSecret ?? [];
+  const renderParagraphs = (list: string[], lastBlock: boolean): string =>
+    list
+      .map((paragraph, index) => {
+        const last = lastBlock && index === list.length - 1 && !content.action;
+        return `<p style="margin:0 0 ${last ? '0' : '16px'};font:400 16px/1.6 ${FONT};color:#10201C;">${escapeHtml(
+          paragraph,
+        ).replace(/\n/g, '<br />')}</p>`;
+      })
+      .join('');
+  const paragraphs =
+    renderParagraphs(content.paragraphs, !content.secret && after.length === 0) +
+    (content.secret ? renderSecret(content.secret) : '') +
+    renderParagraphs(after, true);
 
   const action = content.action ? renderAction(content.action, chrome) : '';
+  const disclaimer =
+    chrome.disclaimer === null
+      ? ''
+      : `<p style="margin:0 0 8px;font:400 13px/1.5 ${FONT};color:#5F706A;">${escapeHtml(chrome.disclaimer)}</p>
+            `;
 
   return `<!doctype html>
 <html lang="${escapeHtml(chrome.lang)}">
@@ -105,8 +131,7 @@ export function renderHtml(content: EmailContent, chrome: LayoutChrome): string 
         </tr>
         <tr>
           <td class="rn-pad" style="padding:20px 32px 28px;background:#F3F6F4;border-top:1px solid #DCE4E0;border-radius:0 0 16px 16px;">
-            <p style="margin:0 0 8px;font:400 13px/1.5 ${FONT};color:#5F706A;">${escapeHtml(chrome.disclaimer)}</p>
-            <p style="margin:0;font:400 13px/1.5 ${FONT};color:#5F706A;">${escapeHtml(chrome.ignore)}</p>
+            ${disclaimer}<p style="margin:0;font:400 13px/1.5 ${FONT};color:#5F706A;">${escapeHtml(chrome.ignore)}</p>
           </td>
         </tr>
       </table>
@@ -115,6 +140,20 @@ export function renderHtml(content: EmailContent, chrome: LayoutChrome): string 
 </table>
 </body>
 </html>`;
+}
+
+/**
+ * Блок временного пароля: крупный моноширинный шрифт (пароль переписывают
+ * с телефона на компьютер), `user-select: all` выделяет его одним касанием,
+ * пробелов вокруг значения внутри span нет.
+ */
+function renderSecret(secret: NonNullable<EmailContent['secret']>): string {
+  return `<p style="margin:0 0 8px;font:600 14px/1.4 ${FONT};color:#5F706A;">${escapeHtml(secret.label)}</p>
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;border-collapse:collapse;">
+              <tr>
+                <td style="padding:14px 20px;background:${LIGHT};border:1px solid #DCE4E0;border-radius:12px;"><span style="font:600 22px/1.3 ${MONO};letter-spacing:0.08em;color:${DEEP};white-space:nowrap;-webkit-user-select:all;user-select:all;">${escapeHtml(secret.value)}</span></td>
+              </tr>
+            </table>`;
 }
 
 function renderAction(action: NonNullable<EmailContent['action']>, chrome: LayoutChrome): string {
@@ -133,7 +172,11 @@ function renderAction(action: NonNullable<EmailContent['action']>, chrome: Layou
 /** Текстовая версия того же содержимого — запасной вариант без HTML. */
 export function renderText(content: EmailContent, chrome: LayoutChrome): string {
   const blocks = [...content.paragraphs];
+  if (content.secret) blocks.push(`${content.secret.label}: ${content.secret.value}`);
+  blocks.push(...(content.afterSecret ?? []));
   if (content.action) blocks.push(`${content.action.label}:\n${content.action.url}`);
-  blocks.push(`${chrome.disclaimer}\n${chrome.ignore}`);
+  blocks.push(
+    chrome.disclaimer === null ? chrome.ignore : `${chrome.disclaimer}\n${chrome.ignore}`,
+  );
   return blocks.join('\n\n');
 }

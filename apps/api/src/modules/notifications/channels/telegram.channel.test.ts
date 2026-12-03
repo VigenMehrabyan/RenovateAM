@@ -99,6 +99,26 @@ describe('канал Telegram', () => {
     ).toBe(false);
   });
 
+  it('письма с временным паролем в Telegram не уходят (К-Б.2)', () => {
+    const channel = new TelegramChannel('token', '-100500');
+    for (const type of ['STAFF_INVITE', 'STAFF_TEMP_PASSWORD'] as const) {
+      expect(
+        channel.supports({
+          type,
+          to: 'anna@example.com',
+          locale: 'RU',
+          fullName: 'Анна',
+          role: 'ADMIN',
+          login: 'anna@example.com',
+          temporaryPassword: 'Xk7pQ2mZ9aRt4w',
+          expiresAt: new Date(),
+          loginLink: 'https://renovateam.am/login',
+        }),
+        type,
+      ).toBe(false);
+    }
+  });
+
   it('POST на sendMessage с chat_id и выключенным превью', async () => {
     fetchMock.mockResolvedValue({ ok: true, status: 200 });
     const channel = new TelegramChannel('bot-token', '-100500');

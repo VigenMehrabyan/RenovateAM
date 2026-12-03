@@ -5,6 +5,7 @@ import {
   createClient,
   createStaff,
   createTestContext,
+  listRoutes,
   url,
   type TestContext,
   type TestUser,
@@ -26,13 +27,18 @@ import {
  * правок. Для разрешённой роли ожидается тот статус, который отдаёт сам
  * обработчик на нейтральных входных данных (ничего не меняющих), поэтому
  * «пропустил guard» отличается от «отказал guard» по коду ответа.
+ *
+ * С ролью SUPER_ADMIN (docs/requirements/2026-12-admin-users-plan.md, Р-1)
+ * столбцов пять: владелец получает ровно то, что раньше получал ADMIN, а
+ * ADMIN равен владельцу везде, кроме ставок и раздела «Сотрудники» (К-З.5).
  */
 
-type Who = 'ANON' | 'CLIENT' | 'ESTIMATOR' | 'ADMIN';
+type Who = 'ANON' | 'CLIENT' | 'ESTIMATOR' | 'ADMIN' | 'SUPER_ADMIN';
+const EVERYONE: readonly Who[] = ['ANON', 'CLIENT', 'ESTIMATOR', 'ADMIN', 'SUPER_ADMIN'];
 
 interface Case {
   name: string;
-  method: 'get' | 'post' | 'patch' | 'put';
+  method: 'get' | 'post' | 'patch' | 'put' | 'delete';
   path: (ids: Ids) => string;
   body?: (ids: Ids) => Record<string, unknown>;
   /** Ожидаемый статус для каждой роли. */
@@ -46,20 +52,31 @@ interface Ids {
 
 const MISSING = '00000000-0000-4000-8000-000000000000';
 
-/** Разрешено сотрудникам: аноним 401, клиент 403, сметчик и админ видят обработчик. */
+/** Разрешено сотрудникам: аноним 401, клиент 403, сметчик, админ и владелец видят обработчик. */
 const staff = (handled: number): Record<Who, number> => ({
   ANON: 401,
   CLIENT: 403,
   ESTIMATOR: handled,
   ADMIN: handled,
+  SUPER_ADMIN: handled,
 });
 
-/** Только администратор. */
+/** Администраторы: ADMIN и владелец. Сметчику 403. */
 const adminOnly = (handled: number): Record<Who, number> => ({
   ANON: 401,
   CLIENT: 403,
   ESTIMATOR: 403,
   ADMIN: handled,
+  SUPER_ADMIN: handled,
+});
+
+/** Только владелец: ставки и раздел «Сотрудники» (решение заказчика 7а.1, К-З.2). */
+const ownerOnly = (handled: number): Record<Who, number> => ({
+  ANON: 401,
+  CLIENT: 403,
+  ESTIMATOR: 403,
+  ADMIN: 403,
+  SUPER_ADMIN: handled,
 });
 
 export const ADMIN_ENDPOINT_MATRIX: Case[] = [
@@ -95,7 +112,7 @@ export const ADMIN_ENDPOINT_MATRIX: Case[] = [
     name: 'версии ставок',
     method: 'get',
     path: () => '/admin/pricing/rates/versions',
-    expect: adminOnly(200),
+    expect: ownerOnly(200),
   },
   {
     // Тело невалидно: новая версия ставок не создаётся.
@@ -103,7 +120,7 @@ export const ADMIN_ENDPOINT_MATRIX: Case[] = [
     method: 'put',
     path: () => '/admin/pricing/rates',
     body: () => ({ rates: 'not-an-object' }),
-    expect: adminOnly(422),
+    expect: ownerOnly(422),
   },
   { name: 'пользователи', method: 'get', path: () => '/admin/users', expect: adminOnly(200) },
   { name: 'лиды чата', method: 'get', path: () => '/admin/chat/sessions', expect: staff(200) },
@@ -177,6 +194,60 @@ export const NEW_ENDPOINT_MATRIX: Case[] = [
   },
 ];
 
+/**
+ * Раздел «Сотрудники»: только владелец (К-А.2). Нейтральные входы: список,
+ * пустое тело создания (422) и несуществующий id (404) ничего не меняют.
+ */
+export const STAFF_ENDPOINT_MATRIX: Case[] = [
+  { name: 'сотрудники: список', method: 'get', path: () => '/admin/staff', expect: ownerOnly(200) },
+  {
+    name: 'сотрудники: карточка',
+    method: 'get',
+    path: (ids) => `/admin/staff/${ids.missingId}`,
+    expect: ownerOnly(404),
+  },
+  {
+    name: 'сотрудники: создание',
+    method: 'post',
+    path: () => '/admin/staff',
+    body: () => ({}),
+    expect: ownerOnly(422),
+  },
+  {
+    name: 'сотрудники: правка',
+    method: 'patch',
+    path: (ids) => `/admin/staff/${ids.missingId}`,
+    body: () => ({ fullName: 'Анна' }),
+    expect: ownerOnly(404),
+  },
+  {
+    name: 'сотрудники: роль',
+    method: 'patch',
+    path: (ids) => `/admin/staff/${ids.missingId}/role`,
+    body: () => ({ role: 'ADMIN' }),
+    expect: ownerOnly(404),
+  },
+  {
+    name: 'сотрудники: новый пароль',
+    method: 'post',
+    path: (ids) => `/admin/staff/${ids.missingId}/temporary-password`,
+    expect: ownerOnly(404),
+  },
+  {
+    name: 'сотрудники: удаление',
+    method: 'delete',
+    path: (ids) => `/admin/staff/${ids.missingId}`,
+    expect: ownerOnly(404),
+  },
+];
+
+/** Эндпоинты, где ADMIN отличается от владельца: 2 ставок и 7 раздела «Сотрудники». */
+const OWNER_ONLY_ENDPOINTS = [
+  'версии ставок',
+  'запись ставок',
+  ...STAFF_ENDPOINT_MATRIX.map((endpoint) => endpoint.name),
+];
+
 async function runMatrix(
   context: TestContext,
   matrix: Case[],
@@ -185,7 +256,7 @@ async function runMatrix(
 ): Promise<string[]> {
   const mismatches: string[] = [];
   for (const endpoint of matrix) {
-    for (const who of ['ANON', 'CLIENT', 'ESTIMATOR', 'ADMIN'] as const) {
+    for (const who of EVERYONE) {
       let call = context.http()[endpoint.method](url(endpoint.path(ids)));
       if (who !== 'ANON') call = call.set('Authorization', `Bearer ${users[who].accessToken}`);
       const response = endpoint.body ? await call.send(endpoint.body(ids)) : await call;
@@ -222,6 +293,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('права: матрица ролей и �
       CLIENT: await createClient(context),
       ESTIMATOR: await createStaff(context, UserRole.ESTIMATOR),
       ADMIN: await createStaff(context, UserRole.ADMIN),
+      SUPER_ADMIN: await createStaff(context, UserRole.SUPER_ADMIN),
     };
     const created = await context
       .http()
@@ -232,7 +304,47 @@ describe.skipIf(!DATABASE_AVAILABLE)('права: матрица ролей и �
     ids = { requestId: created.body.id as string, missingId: MISSING };
   });
 
-  it('новые эндпоинты: только ADMIN, сметчик и клиент 403, аноним 401', async () => {
+  it('раздел «Сотрудники»: только владелец, ADMIN, сметчик и клиент 403, аноним 401 (К-А.2)', async () => {
+    expect(await runMatrix(context, STAFF_ENDPOINT_MATRIX, users, ids)).toEqual([]);
+    // Ни один вызов матрицы никого не создал, не изменил и не удалил.
+    const { rows } = await context.db.query(
+      `SELECT count(*)::int AS n FROM "users" WHERE "role" <> 'CLIENT' AND "deleted_at" IS NULL`,
+    );
+    expect(rows[0]).toEqual({ n: 3 });
+  });
+
+  it('ADMIN равен владельцу на каждом эндпоинте админки, кроме ставок и сотрудников (К-З.5)', () => {
+    const all = [...ADMIN_ENDPOINT_MATRIX, ...NEW_ENDPOINT_MATRIX, ...STAFF_ENDPOINT_MATRIX];
+    const differs = all
+      .filter((endpoint) => endpoint.expect.ADMIN !== endpoint.expect.SUPER_ADMIN)
+      .map((endpoint) => endpoint.name);
+    expect(differs.sort()).toEqual([...OWNER_ONLY_ENDPOINTS].sort());
+    expect(differs).toHaveLength(9);
+  });
+
+  it('матрица покрывает каждый маршрут /admin: новый эндпоинт без строки делает тест красным', () => {
+    // Маршрут матрицы в виде «МЕТОД /admin/...» с параметрами вместо id.
+    const all = [...ADMIN_ENDPOINT_MATRIX, ...NEW_ENDPOINT_MATRIX, ...STAFF_ENDPOINT_MATRIX];
+    const covered = new Set(
+      all.map((endpoint) => {
+        const path = endpoint.path({ requestId: ':id', missingId: ':id' }).split('?')[0]!;
+        return `${endpoint.method.toUpperCase()} /api/v1${path}`;
+      }),
+    );
+    const adminRoutes = listRoutes(context)
+      .filter((route) => route.path.startsWith('/api/v1/admin'))
+      .map((route) => `${route.method} ${route.path.replace(/:[A-Za-z]+/g, ':id')}`);
+    expect(adminRoutes.length).toBeGreaterThan(20);
+    expect(adminRoutes.filter((route) => !covered.has(route))).toEqual([]);
+    // Каждый маршрут админки закрыт правом: снятый @RequirePermissions виден здесь.
+    const unguarded = listRoutes(context).filter(
+      (route) =>
+        route.path.startsWith('/api/v1/admin') && !route.permissions.includes('admin.access'),
+    );
+    expect(unguarded).toEqual([]);
+  });
+
+  it('новые эндпоинты: только ADMIN и владелец, сметчик и клиент 403, аноним 401', async () => {
     expect(await runMatrix(context, NEW_ENDPOINT_MATRIX, users, ids)).toEqual([]);
     // Ни один вызов матрицы ничего не изменил.
     const { rows } = await context.db.query('SELECT "archived_at" FROM "requests"');
@@ -240,7 +352,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('права: матрица ролей и �
   });
 
   it('GET /auth/me и вход отдают права по роли из токена', async () => {
-    for (const who of ['CLIENT', 'ESTIMATOR', 'ADMIN'] as const) {
+    for (const who of ['CLIENT', 'ESTIMATOR', 'ADMIN', 'SUPER_ADMIN'] as const) {
       const me = await context
         .http()
         .get(url('/auth/me'))
@@ -275,7 +387,7 @@ describe.skipIf(!DATABASE_AVAILABLE)('права: матрица ролей и �
   it('каждая роль получает ожидаемый ответ на каждом эндпоинте', async () => {
     const mismatches: string[] = [];
     for (const endpoint of ADMIN_ENDPOINT_MATRIX) {
-      for (const who of ['ANON', 'CLIENT', 'ESTIMATOR', 'ADMIN'] as const) {
+      for (const who of EVERYONE) {
         let call = context.http()[endpoint.method](url(endpoint.path(ids)));
         if (who !== 'ANON') call = call.set('Authorization', `Bearer ${users[who].accessToken}`);
         const response = endpoint.body ? await call.send(endpoint.body(ids)) : await call;

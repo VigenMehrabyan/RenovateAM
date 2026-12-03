@@ -96,3 +96,13 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/**
+ * Телефон Армении для глаз: `+374 91 234567` (дизайн сотрудников §2.3).
+ * Строка не по формату `+374XXXXXXXX` возвращается как есть: показать
+ * что-то лучше, чем спрятать номер.
+ */
+export function formatArmenianPhone(phone: string): string {
+  const match = /^\+374(\d{2})(\d{6})$/.exec(phone);
+  return match ? `+374 ${match[1]} ${match[2]}` : phone;
+}

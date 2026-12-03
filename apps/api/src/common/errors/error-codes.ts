@@ -19,6 +19,17 @@ export const ErrorCode = {
    * виджету надо не «нельзя», а «покажи форму контактов».
    */
   CHAT_CONTACTS_REQUIRED: 'CHAT_CONTACTS_REQUIRED',
+  /**
+   * Пароль временный: до смены сервер отвечает только на GET /auth/me и
+   * POST /auth/change-password (docs/requirements/2026-12-admin-users-plan.md, Р-4).
+   */
+  PASSWORD_CHANGE_REQUIRED: 'PASSWORD_CHANGE_REQUIRED',
+  /** Временный пароль верен, но срок вышел: вход и смена пароля отказывают. */
+  TEMP_PASSWORD_EXPIRED: 'TEMP_PASSWORD_EXPIRED',
+  /** Удалить себя, сменить свою роль, свой пароль через раздел, свою почту. */
+  SELF_ACTION_FORBIDDEN: 'SELF_ACTION_FORBIDDEN',
+  /** Любое действие раздела «Сотрудники» над чужим SUPER_ADMIN. */
+  SUPER_ADMIN_PROTECTED: 'SUPER_ADMIN_PROTECTED',
   // 404
   NOT_FOUND: 'NOT_FOUND',
   /**
@@ -48,6 +59,8 @@ export const ErrorCode = {
    * изменено; новое число в details[0].value, диалог просит подтвердить снова.
    */
   SELECTION_CHANGED: 'SELECTION_CHANGED',
+  /** Телефон у другого действующего сотрудника (почта свободна). */
+  PHONE_ALREADY_USED: 'PHONE_ALREADY_USED',
   // 410
   TOKEN_EXPIRED: 'TOKEN_EXPIRED',
   ESTIMATE_EXPIRED: 'ESTIMATE_EXPIRED',
@@ -63,6 +76,12 @@ export const ErrorCode = {
    * Ничего не изменено; число и предел в details, сайт просит сузить фильтры.
    */
   SELECTION_TOO_LARGE: 'SELECTION_TOO_LARGE',
+  /** Роль не из ASSIGNABLE_STAFF_ROLES: создание и смена роли сотрудника. */
+  ROLE_NOT_ASSIGNABLE: 'ROLE_NOT_ASSIGNABLE',
+  /** POST /auth/change-password: текущий пароль не совпал. */
+  CURRENT_PASSWORD_WRONG: 'CURRENT_PASSWORD_WRONG',
+  /** POST /auth/change-password: новый пароль равен текущему. */
+  PASSWORD_SAME_AS_CURRENT: 'PASSWORD_SAME_AS_CURRENT',
   // 429
   RATE_LIMITED: 'RATE_LIMITED',
   RESEND_TOO_SOON: 'RESEND_TOO_SOON',

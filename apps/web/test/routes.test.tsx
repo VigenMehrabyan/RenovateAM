@@ -51,7 +51,7 @@ describe('доступ к маршрутам', () => {
       user: makeUser({ role: 'ESTIMATOR' }),
     });
     await screen.findByRole('heading', { name: 'Очередь заявок' });
-    expect(screen.queryByRole('link', { name: 'Ставки и коэффициенты' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Ставки' })).toBeNull();
     view.unmount();
 
     renderWithProviders(<App />, {
@@ -62,9 +62,7 @@ describe('доступ к маршрутам', () => {
       }),
     });
     await screen.findByRole('heading', { name: 'Очередь заявок' });
-    expect(screen.getAllByRole('link', { name: 'Ставки и коэффициенты' }).length).toBeGreaterThan(
-      0,
-    );
+    expect(screen.getAllByRole('link', { name: 'Ставки' }).length).toBeGreaterThan(0);
   });
 
   it('сметчика в очередь пускает', async () => {

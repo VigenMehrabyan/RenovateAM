@@ -46,7 +46,10 @@ describe('редактор ставок', () => {
    * навсегда. «Сохранить» тогда молча подменял действующий набор дефолтным.
    */
   it('заполняется действующими ставками, а не значениями по умолчанию', async () => {
-    renderWithProviders(<App />, { route: '/admin/rates', user: makeUser({ role: 'ADMIN' }) });
+    renderWithProviders(<App />, {
+      route: '/admin/rates',
+      user: makeUser({ role: 'SUPER_ADMIN' }),
+    });
 
     const baseRate = await screen.findByLabelText(/Базовая ставка/);
     await waitFor(() => {
@@ -67,7 +70,10 @@ describe('редактор ставок', () => {
       .fn()
       .mockImplementation(() => new Promise(() => undefined)) as unknown as typeof fetch;
 
-    renderWithProviders(<App />, { route: '/admin/rates', user: makeUser({ role: 'ADMIN' }) });
+    renderWithProviders(<App />, {
+      route: '/admin/rates',
+      user: makeUser({ role: 'SUPER_ADMIN' }),
+    });
 
     expect(screen.queryByLabelText(/Базовая ставка/)).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toBeInTheDocument();

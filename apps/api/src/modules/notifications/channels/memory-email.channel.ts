@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { renderTemplate, type RenderedMessage } from '../templates';
+import { carriesSecret, renderTemplate, type RenderedMessage } from '../templates';
 import type { NotificationEvent } from '../public';
 import type { NotificationChannel } from './notification-channel';
 
@@ -39,10 +39,12 @@ export class MemoryEmailChannel implements NotificationChannel {
     }
     const rendered = renderTemplate(event);
     this.messages.push({ ...rendered, to: event.to, type: event.type, sentAt: new Date() });
-    this.logger.debug(
-      `письмо "${event.type}" для ${event.to} (memory)\n${rendered.subject}\n${rendered.text}` +
-        `\n[html ${rendered.html.length} байт]`,
-    );
+    // Письмо с временным паролем в лог не печатается даже в разработке: лог
+    // уходит в Railway и в вывод тестов, а пароль живёт только в письме (К-Б.2).
+    const body = carriesSecret(event)
+      ? '[текст скрыт: временный пароль]'
+      : `${rendered.subject}\n${rendered.text}\n[html ${rendered.html.length} байт]`;
+    this.logger.debug(`письмо "${event.type}" для ${event.to} (memory)\n${body}`);
     return Promise.resolve();
   }
 

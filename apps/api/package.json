@@ -7,6 +7,7 @@
     "prisma:generate": "mkdir -p .prisma-engines && touch .prisma-engines/stub && PRISMA_SCHEMA_ENGINE_BINARY=\"$PWD/.prisma-engines/stub\" PRISMA_QUERY_ENGINE_LIBRARY=\"$PWD/.prisma-engines/stub\" prisma generate",
     "db:setup": "tsx prisma/apply-migrations.ts",
     "db:seed": "tsx prisma/seed.ts",
+    "db:dev-staff": "tsx prisma/dev-staff.ts",
     "build": "tsc -p tsconfig.build.json && tsc-alias -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",

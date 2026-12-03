@@ -105,8 +105,14 @@ function mapStatusToCode(status: number): string {
   }
 }
 
-/** class-validator отдаёт строки вида "areaSqm must not be less than 10". */
+/**
+ * class-validator отдаёт строки вида "areaSqm must not be less than 10".
+ * Лишнее поле (`forbidNonWhitelisted`) приходит как "property role should not
+ * exist": полем считается его имя, а не слово «property».
+ */
 function parseValidationMessage(text: string): { field: string; code: string } {
+  const extra = /^property (\S+) should not exist$/.exec(text);
+  if (extra?.[1]) return { field: extra[1], code: 'INVALID' };
   const field = text.split(' ')[0] ?? 'unknown';
   return { field, code: 'INVALID' };
 }

@@ -1534,3 +1534,32 @@
     }
   }
 }
+
+/* ------------------------------- сотрудники --------------------------------
+   docs/requirements/2026-12-admin-users-design.md §2.3, §11.4. */
+@layer components {
+  /* Кнопки в строке таблицы и в карточке: 44 px вместо 48, иначе строка
+     вырастает до 64 px. */
+  .btn-row {
+    min-height: 44px;
+    padding-inline: 0.75rem;
+  }
+  /* Строка чужого владельца: открывать нечего, курсор обычный, без подсветки. */
+  .data-row-static,
+  .data-row-static:active {
+    cursor: default;
+    background-color: #fff;
+  }
+  .data-card.data-row-static,
+  .data-card.data-row-static:active {
+    cursor: default;
+    background-color: #fff;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .data-row-static:hover,
+  .data-card.data-row-static:hover {
+    background-color: #fff;
+  }
+}

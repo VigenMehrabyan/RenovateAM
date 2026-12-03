@@ -13,7 +13,8 @@ import {
   TextInput,
   describedBy,
 } from '@/components/ui';
-import { isStaff, useAuth } from '@/features/auth/auth-context';
+import { isStaff, mustChangePassword, useAuth } from '@/features/auth/auth-context';
+import { ApiError } from '@/lib/http';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { loginSchema } from '@/lib/validation';
 import type { LoginValues } from '@/lib/validation';
@@ -25,6 +26,8 @@ export function LoginPage(): JSX.Element {
   const location = useLocation();
   const toMessage = useErrorMessage();
   const [formError, setFormError] = useState<string | null>(null);
+  /** Верный временный пароль, но срок вышел (К-Б.5): не ошибка ввода, а что делать. */
+  const [tempExpired, setTempExpired] = useState(false);
 
   const {
     register,
@@ -32,18 +35,33 @@ export function LoginPage(): JSX.Element {
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({ resolver: zodResolver(loginSchema) });
 
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from;
+
   if (status === 'authenticated' && user) {
-    const target = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
-    return <Navigate to={target ?? (isStaff(user) ? '/admin' : '/cabinet')} replace />;
+    // Временный пароль: сначала смена, адрес «откуда» едет дальше (дизайн §6.1).
+    if (mustChangePassword(user)) {
+      return <Navigate to="/change-password" replace state={from ? { from } : null} />;
+    }
+    return <Navigate to={from?.pathname ?? (isStaff(user) ? '/admin' : '/cabinet')} replace />;
   }
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
+    setTempExpired(false);
     try {
       const authenticated = await login(values.email, values.password);
-      const target = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
-      navigate(target ?? (isStaff(authenticated) ? '/admin' : '/cabinet'), { replace: true });
+      if (mustChangePassword(authenticated)) {
+        navigate('/change-password', { replace: true, state: from ? { from } : null });
+        return;
+      }
+      navigate(from?.pathname ?? (isStaff(authenticated) ? '/admin' : '/cabinet'), {
+        replace: true,
+      });
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'TEMP_PASSWORD_EXPIRED') {
+        setTempExpired(true);
+        return;
+      }
       setFormError(toMessage(error));
     }
   });
@@ -58,6 +76,18 @@ export function LoginPage(): JSX.Element {
       {formError ? (
         <Alert tone="danger" className="mt-4" title={t('errors.title')}>
           {formError}
+        </Alert>
+      ) : null}
+
+      {tempExpired ? (
+        <Alert tone="warning" className="mt-4" title={t('auth.changePassword.expiredTitle')}>
+          {t('auth.changePassword.expiredText')}{' '}
+          <Link
+            to="/forgot"
+            className="touch-target inline-flex items-center underline underline-offset-4"
+          >
+            {t('auth.changePassword.restore')}
+          </Link>
         </Alert>
       ) : null}
 

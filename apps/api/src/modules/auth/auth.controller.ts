@@ -6,13 +6,16 @@ import {
   ROLE_PERMISSIONS,
   type RolePermissionMap,
 } from '@common/auth/permissions';
+import { AllowWithPendingPasswordChange } from '@common/decorators/allow-pending-password-change.decorator';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { Public } from '@common/decorators/public.decorator';
 import { AppException } from '@common/errors/app.exception';
 import { ErrorCode } from '@common/errors/error-codes';
 import type { AuthUser } from '@common/types/auth-user';
 import { CONFIG, type AppConfig } from '@config';
+import type { PublicUser } from './public';
 import { AuthService, type TokenPair } from './auth.service';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
@@ -84,25 +87,33 @@ export class AuthController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { tokens, user } = await this.auth.login(dto, {
+    const result = await this.auth.login(dto, {
       userAgent: request.headers['user-agent'],
       ip: request.ip,
     });
-    this.setRefreshCookie(response, tokens);
-    return {
-      accessToken: tokens.accessToken,
-      user: {
-        id: user.id,
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        locale: user.locale,
-        emailVerified: user.emailVerified,
-        // Права по роли, с которой выпущен этот access-токен: ровно то, что
-        // будет проверять сервер. Сайт прячет кнопки по праву, а не по роли.
-        permissions: permissionsForRole(this.rolePermissions, user.role),
-      },
-    };
+    return this.sessionResponse(response, result);
+  }
+
+  /**
+   * Смена своего пароля (план Р-4). Доступна и при временном пароле: ради
+   * неё он и выдан. Ответ той же формы, что у входа, с новой парой токенов в
+   * новой цепочке: человек остаётся внутри, прочие сессии гаснут.
+   */
+  @AllowWithPendingPasswordChange()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('change-password')
+  @HttpCode(200)
+  async changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.auth.changePassword(user.id, dto, {
+      userAgent: request.headers['user-agent'],
+      ip: request.ip,
+    });
+    return this.sessionResponse(response, result);
   }
 
   @Public()
@@ -126,13 +137,39 @@ export class AuthController {
     response.clearCookie(REFRESH_COOKIE, { path: '/api/v1/auth' });
   }
 
+  /** Доступен и при временном пароле: по нему сайт решает, вести ли на смену. */
+  @AllowWithPendingPasswordChange()
   @Get('me')
   async me(@CurrentUser() user: AuthUser) {
-    const profile = await this.auth.getUserById(user.id);
+    const profile = await this.auth.getOwnProfile(user.id);
     if (!profile) throw new AppException(404, ErrorCode.NOT_FOUND, 'User not found');
     // Права по роли из access-токена, а не из профиля: сервер проверяет
     // именно их, и до обновления токена действует прежняя роль (К-П5.5).
     return { ...profile, permissions: user.permissions };
+  }
+
+  /** Ответ входа и смены пароля: cookie refresh и профиль с правами токена. */
+  private sessionResponse(
+    response: Response,
+    result: { tokens: TokenPair; user: PublicUser; mustChangePassword: boolean },
+  ) {
+    const { tokens, user } = result;
+    this.setRefreshCookie(response, tokens);
+    return {
+      accessToken: tokens.accessToken,
+      user: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        locale: user.locale,
+        emailVerified: user.emailVerified,
+        // Права по роли, с которой выпущен этот access-токен: ровно то, что
+        // будет проверять сервер. Сайт прячет кнопки по праву, а не по роли.
+        permissions: permissionsForRole(this.rolePermissions, user.role),
+        mustChangePassword: result.mustChangePassword,
+      },
+    };
   }
 
   /**

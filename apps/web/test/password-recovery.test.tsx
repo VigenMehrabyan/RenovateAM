@@ -149,7 +149,29 @@ describe('страница установки нового пароля', () => 
     await userEvent.type(screen.getByLabelText('Повторите пароль'), 'onlyletters');
     await userEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
 
-    expect(await screen.findByText('Нужны хотя бы одна буква и одна цифра')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Нужны хотя бы одна латинская буква (A-Z) и одна цифра'),
+    ).toBeInTheDocument();
+  });
+
+  /**
+   * Ответ заказчика 3 (план 2026-12-admin-users, §7): буква в пароле только
+   * латинская, как на сервере. «Пароль123» отклоняется до отправки понятным
+   * текстом, а не ответом сервера.
+   */
+  it('кириллица не считается буквой пароля: запрос не уходит', async () => {
+    const fetchMock = mockApi({ ok: true });
+    renderWithProviders(<App />, { route: '/reset?token=good-long-token', user: null });
+
+    await userEvent.type(await screen.findByLabelText('Пароль'), 'Пароль123');
+    await userEvent.type(screen.getByLabelText('Повторите пароль'), 'Пароль123');
+    await userEvent.click(screen.getByRole('button', { name: 'Сохранить пароль' }));
+
+    expect(
+      await screen.findByText('Нужны хотя бы одна латинская буква (A-Z) и одна цифра'),
+    ).toBeInTheDocument();
+    const sent = fetchMock.mock.calls.some(([input]) => String(input).includes('/reset-password'));
+    expect(sent).toBe(false);
   });
 
   it('истёкшая ссылка → честный текст и предложение запросить новую', async () => {

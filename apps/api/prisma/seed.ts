@@ -1,15 +1,16 @@
 /**
- * Сид: базовая ставка 60 000 AMD с коэффициентами из README и учётная
- * запись администратора из переменных окружения.
+ * Сид: базовая ставка 60 000 AMD с коэффициентами из README и владелец
+ * (SUPER_ADMIN) из переменных окружения, если базы ещё нет.
  *
- * Идемпотентен: повторный запуск не создаёт вторую активную версию ставок
- * и не дублирует админа.
+ * Идемпотентен: повторный запуск не создаёт вторую активную версию ставок,
+ * не дублирует владельца и НЕ меняет роль ни одной существующей учётной
+ * записи (правила в seed-owner.ts).
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import * as bcrypt from 'bcryptjs';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { DEFAULT_RATE_VALUES } from '../src/modules/pricing/pricing.service';
 import { loadEnvFile } from './load-env';
+import { ensureOwner } from './seed-owner';
 
 async function main(): Promise<void> {
   loadEnvFile();
@@ -19,26 +20,9 @@ async function main(): Promise<void> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
   try {
-    // --- администратор -----------------------------------------------------
-    const email = (process.env.SEED_ADMIN_EMAIL ?? 'admin@renovateam.am').toLowerCase();
-    const password = process.env.SEED_ADMIN_PASSWORD;
-    if (!password) throw new Error('SEED_ADMIN_PASSWORD не задан');
-
-    const admin = await prisma.user.upsert({
-      where: { email },
-      update: { role: 'ADMIN' },
-      create: {
-        email,
-        fullName: process.env.SEED_ADMIN_NAME ?? 'RenovateAM Admin',
-        phone: process.env.SEED_ADMIN_PHONE ?? '+37410000000',
-        address: 'Yerevan',
-        passwordHash: await bcrypt.hash(password, 12),
-        role: 'ADMIN',
-        locale: 'RU',
-        emailVerifiedAt: new Date(),
-      },
-    });
-    console.warn(`админ: ${admin.email}`);
+    // --- владелец ----------------------------------------------------------
+    const owner = await ensureOwner(prisma, process.env);
+    console.warn(`владелец: ${owner.message}`);
 
     // --- ставки ------------------------------------------------------------
     const active = await prisma.rateVersion.findFirst({ where: { isActive: true } });
@@ -47,7 +31,7 @@ async function main(): Promise<void> {
     } else {
       const version = await prisma.rateVersion.create({
         data: {
-          createdById: admin.id,
+          createdById: owner.ownerId,
           note: 'Начальный набор: база 60 000 AMD/м², коэффициенты из README',
           isActive: true,
           rates: {

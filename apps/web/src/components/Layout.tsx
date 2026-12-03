@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { can, isStaff, useAuth } from '@/features/auth/auth-context';
+import { can, isStaff, mustChangePassword, useAuth } from '@/features/auth/auth-context';
 import { ChatWidget } from '@/features/chat/ChatWidget';
 import { isPublicChatPath } from '@/features/chat/public-pages';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -9,7 +9,7 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 import { ToastProvider } from './toast';
 import { FooterLogo, HeaderLogo } from './brand';
 import { Button, buttonClass } from './ui';
-import { usePageTitle } from './page-title';
+import { PageTitleOverrideContext, usePageTitle } from './page-title';
 
 const NAV_LINK =
   'touch-target inline-flex items-center whitespace-nowrap px-2 text-sm text-ink-600 ' +
@@ -27,7 +27,14 @@ export function Layout(): JSX.Element {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-  usePageTitle(location.pathname);
+  const [titleOverride, setTitleOverride] = useState<string | null>(null);
+  usePageTitle(location.pathname, titleOverride);
+  /**
+   * Временный пароль (дизайн §6.6): в шапке только логотип, язык и «Выйти».
+   * Ни ссылок меню, ни кнопки «Меню», ни призыва к расчёту: до смены пароля
+   * открыт один экран.
+   */
+  const changeMode = mustChangePassword(user);
 
   useEffect(() => {
     setMenuOpen(false);
@@ -57,9 +64,15 @@ export function Layout(): JSX.Element {
     navigate('/');
   };
 
-  const links = (
+  /**
+   * Ссылки шапки (дизайн §1.1). «Кабинет» только у клиента: у сотрудника
+   * своих заявок нет, а без этой ссылки армянская шапка владельца помещается
+   * на 1024 px; адрес `/cabinet` и ссылка в подвале остаются. Подписи меню
+   * короткие (`nav.*`), заголовки страниц полные. Всё по правам, не по роли.
+   */
+  const links = changeMode ? null : (
     <>
-      {user ? (
+      {user && !isStaff(user) ? (
         <NavLink to="/cabinet" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
           {t('nav.cabinet')}
         </NavLink>
@@ -70,13 +83,18 @@ export function Layout(): JSX.Element {
             {t('nav.admin')}
           </NavLink>
           <NavLink to="/admin/chat" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
-            {t('admin.chat.title')}
+            {t('nav.leads')}
           </NavLink>
         </>
       ) : null}
       {can(user, 'pricing.rates.read') ? (
         <NavLink to="/admin/rates" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
-          {t('admin.rates.title')}
+          {t('nav.rates')}
+        </NavLink>
+      ) : null}
+      {can(user, 'staff.read') ? (
+        <NavLink to="/admin/staff" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
+          {t('nav.staff')}
         </NavLink>
       ) : null}
     </>
@@ -86,122 +104,133 @@ export function Layout(): JSX.Element {
     // Уведомления вне `.route-enter`: они переживают смену маршрута
     // («Заявка удалена» после перехода из карточки в очередь).
     <ToastProvider>
-      <div className="flex min-h-screen flex-col">
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-white focus:px-3 focus:py-2"
-        >
-          {t('common.skipToContent')}
-        </a>
+      <PageTitleOverrideContext.Provider value={setTitleOverride}>
+        <div className="flex min-h-screen flex-col">
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:bg-white focus:px-3 focus:py-2"
+          >
+            {t('common.skipToContent')}
+          </a>
 
-        <header className="site-header">
-          <div className="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-3">
-            {/* `shrink-0`: пропорции логотипа менять нельзя (brand/README.md).
+          <header className="site-header">
+            <div className="mx-auto flex w-full max-w-6xl items-center gap-3 px-4 py-3">
+              {/* `shrink-0`: пропорции логотипа менять нельзя (brand/README.md).
               Без этого во flex-строке на 768–960 px он ужимался по ширине при
               неизменной высоте — на 768 px надпись сплющивало до 92 px
               (вместо 223 px) и она переставала читаться. */}
-            <Link
-              to="/"
-              className="touch-target flex min-h-[48px] min-w-[44px] shrink-0 items-center py-1"
-            >
-              <HeaderLogo />
-            </Link>
+              <Link
+                to="/"
+                className="touch-target flex min-h-[48px] min-w-[44px] shrink-0 items-center py-1"
+              >
+                <HeaderLogo />
+              </Link>
 
-            {/* Разворот меню перенесён с `md` (768) на `lg` (1024): на 768–1023 px
+              {/* Разворот меню перенесён с `md` (768) на `lg` (1024): на 768–1023 px
               четырёх пунктов сотрудника, переключателя языка и кнопки выхода
               в строку не помещалось — шапка либо росла в две строки, либо
               выдавливала логотип. */}
-            <nav className="ml-auto hidden items-center gap-1 lg:flex" aria-label={t('nav.menu')}>
-              {links}
-            </nav>
+              {links ? (
+                <nav
+                  className="ml-auto hidden items-center gap-1 lg:flex"
+                  aria-label={t('nav.menu')}
+                >
+                  {links}
+                </nav>
+              ) : null}
 
-            <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-2">
-              <LanguageSwitcher className="hidden sm:flex" />
-              {/* Главное действие сайта видно всегда, на любой странице (п. 13).
+              <div className={`ml-auto flex shrink-0 items-center gap-2 ${links ? 'lg:ml-2' : ''}`}>
+                <LanguageSwitcher className="hidden sm:flex" />
+                {/* Главное действие сайта видно всегда, на любой странице (п. 13).
                 Якорь на калькулятор героя — обычная ссылка: с другой страницы
                 она ведёт на главную и прокручивает к расчёту. */}
-              {isStaff(user) ? null : (
-                <Link
-                  to="/#calculator"
-                  className={buttonClass('primary', 'whitespace-nowrap px-4')}
-                  onClick={() => {
-                    // Уже на главной с тем же якорем: адрес не меняется, и
-                    // прокрутку по смене адреса ждать бесполезно.
-                    if (location.pathname === '/') {
-                      document.getElementById('calculator')?.scrollIntoView({ block: 'start' });
-                    }
-                  }}
-                >
-                  {t('nav.calculate')}
-                </Link>
-              )}
-              {user ? (
-                <Button
-                  variant="secondary"
-                  className="hidden whitespace-nowrap lg:inline-flex"
-                  onClick={onLogout}
-                >
-                  {t('nav.logout')}
-                </Button>
-              ) : (
-                <Link to="/login" className={`${NAV_LINK} hidden min-h-[48px] lg:inline-flex`}>
-                  {t('nav.login')}
-                </Link>
-              )}
-              <button
-                ref={menuButtonRef}
-                type="button"
-                className="touch-target min-h-[48px] min-w-[44px] shrink-0 whitespace-nowrap rounded-xl border border-ink-300 px-3 text-sm lg:hidden"
-                aria-expanded={menuOpen}
-                aria-controls="mobile-menu"
-                onClick={() => setMenuOpen((open) => !open)}
-              >
-                {t('nav.menu')}
-              </button>
-            </div>
-          </div>
-
-          {menuOpen ? (
-            <div
-              className="mobile-menu border-t border-ink-200 px-4 py-3 lg:hidden"
-              id="mobile-menu"
-            >
-              <nav className="flex flex-col gap-1" aria-label={t('nav.menu')}>
-                {links}
+                {isStaff(user) || changeMode ? null : (
+                  <Link
+                    to="/#calculator"
+                    className={buttonClass('primary', 'whitespace-nowrap px-4')}
+                    onClick={() => {
+                      // Уже на главной с тем же якорем: адрес не меняется, и
+                      // прокрутку по смене адреса ждать бесполезно.
+                      if (location.pathname === '/') {
+                        document.getElementById('calculator')?.scrollIntoView({ block: 'start' });
+                      }
+                    }}
+                  >
+                    {t('nav.calculate')}
+                  </Link>
+                )}
                 {user ? (
-                  <Button variant="secondary" className="mt-2 self-start" onClick={onLogout}>
+                  <Button
+                    variant="secondary"
+                    className={
+                      changeMode ? 'whitespace-nowrap' : 'hidden whitespace-nowrap lg:inline-flex'
+                    }
+                    onClick={onLogout}
+                  >
                     {t('nav.logout')}
                   </Button>
                 ) : (
-                  <NavLink to="/login" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
+                  <Link to="/login" className={`${NAV_LINK} hidden min-h-[48px] lg:inline-flex`}>
                     {t('nav.login')}
-                  </NavLink>
+                  </Link>
                 )}
-              </nav>
-              <LanguageSwitcher className="mt-3 sm:hidden" />
+                {changeMode ? null : (
+                  <button
+                    ref={menuButtonRef}
+                    type="button"
+                    className="touch-target min-h-[48px] min-w-[44px] shrink-0 whitespace-nowrap rounded-xl border border-ink-300 px-3 text-sm lg:hidden"
+                    aria-expanded={menuOpen}
+                    aria-controls="mobile-menu"
+                    onClick={() => setMenuOpen((open) => !open)}
+                  >
+                    {t('nav.menu')}
+                  </button>
+                )}
+              </div>
             </div>
-          ) : null}
-        </header>
 
-        {/* Ширину и поля задаёт сам экран: лендинг раскладывает плоскости
+            {menuOpen && !changeMode ? (
+              <div
+                className="mobile-menu border-t border-ink-200 px-4 py-3 lg:hidden"
+                id="mobile-menu"
+              >
+                <nav className="flex flex-col gap-1" aria-label={t('nav.menu')}>
+                  {links}
+                  {user ? (
+                    <Button variant="secondary" className="mt-2 self-start" onClick={onLogout}>
+                      {t('nav.logout')}
+                    </Button>
+                  ) : (
+                    <NavLink to="/login" className={NAV_LINK} onClick={() => setMenuOpen(false)}>
+                      {t('nav.login')}
+                    </NavLink>
+                  )}
+                </nav>
+                <LanguageSwitcher className="mt-3 sm:hidden" />
+              </div>
+            ) : null}
+          </header>
+
+          {/* Ширину и поля задаёт сам экран: лендинг раскладывает плоскости
           на всю ширину, прикладные экраны — через <Page>. */}
-        <main id="main" tabIndex={-1} className="flex-1">
-          <ErrorBoundary resetKey={location.pathname}>
-            <div className="route-enter" key={location.pathname}>
-              <Outlet />
-            </div>
-          </ErrorBoundary>
-        </main>
+          <main id="main" tabIndex={-1} className="flex-1">
+            <ErrorBoundary resetKey={location.pathname}>
+              <div className="route-enter" key={location.pathname}>
+                <Outlet />
+              </div>
+            </ErrorBoundary>
+          </main>
 
-        <Footer />
+          <Footer />
 
-        {/* Виджет живёт в раскладке, а не на отдельных страницах: он обязан
+          {/* Виджет живёт в раскладке, а не на отдельных страницах: он обязан
           пережить переход между публичными маршрутами, не теряя разговора
           (§7.3). В кабинете и админке его нет — проверка по пути, а не по
           роли: незалогиненный посетитель на `/cabinet` тоже не должен
           видеть чат поверх страницы входа. */}
-        {isPublicChatPath(location.pathname) ? <ChatWidget /> : null}
-      </div>
+          {isPublicChatPath(location.pathname) ? <ChatWidget /> : null}
+        </div>
+      </PageTitleOverrideContext.Provider>
     </ToastProvider>
   );
 }

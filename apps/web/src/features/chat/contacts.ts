@@ -11,25 +11,13 @@
  * ни в схеме, ни в компонентах нет.
  */
 import { z } from 'zod';
-import { ARMENIAN_PHONE_PATTERN } from '@/lib/validation';
+import { normalizeArmenianPhone } from '@/lib/validation';
 
-/** Приводит номер к `+374XXXXXXXX` или возвращает `null`, если не получается. */
-export function normalizeArmenianPhone(raw: string): string | null {
-  // Разделители — всё, что человек ставит ради читаемости.
-  const compact = raw.replace(/[\s()‐-―-]/g, '');
-  if (!/^\+?\d+$/.test(compact)) return null;
-
-  const digits = compact.replace(/^\+/, '');
-  let national: string;
-  if (digits.startsWith('00374')) national = digits.slice(5);
-  else if (digits.startsWith('374')) national = digits.slice(3);
-  // Местная запись: ведущий ноль заменяется кодом страны.
-  else if (digits.startsWith('0')) national = digits.slice(1);
-  else national = digits;
-
-  const normalized = `+374${national}`;
-  return ARMENIAN_PHONE_PATTERN.test(normalized) ? normalized : null;
-}
+/**
+ * Нормализация живёт в `lib/validation.ts`: тем же правилом пользуется форма
+ * сотрудника в админке. Экспорт здесь оставлен для чата и его тестов.
+ */
+export { normalizeArmenianPhone };
 
 export const chatContactsSchema = z.object({
   name: z

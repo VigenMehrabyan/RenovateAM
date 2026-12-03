@@ -2,6 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@common/prisma/prisma.service';
 import type { PasswordResetToken, Prisma, RefreshToken, User, VerificationToken } from '@db';
 
+/** Пароль выбран самим человеком: признаки временного пароля снимаются вместе. */
+const OWN_PASSWORD = {
+  mustChangePassword: false,
+  tempPasswordExpiresAt: null,
+  tempPasswordEmailSent: null,
+} as const;
+
 /**
  * Приватный репозиторий модуля auth. Владеет таблицами
  * users, verification_tokens, password_reset_tokens, refresh_tokens.
@@ -28,8 +35,22 @@ export class AuthRepository {
     return this.prisma.user.findMany({ where: { id: { in: ids } } });
   }
 
+  /** Удалённые сотрудники не находятся: их телефон обезличен и не их. */
   async findUsersByPhone(phone: string): Promise<User[]> {
-    return this.prisma.user.findMany({ where: { phone }, orderBy: { createdAt: 'asc' } });
+    return this.prisma.user.findMany({
+      where: { phone, deletedAt: null },
+      orderBy: { createdAt: 'asc' },
+    });
+  }
+
+  /** Проверка сессии сотрудника на каждом запросе: три колонки по первичному ключу. */
+  async findSessionState(
+    id: string,
+  ): Promise<{ role: User['role']; deletedAt: Date | null; mustChangePassword: boolean } | null> {
+    return this.prisma.user.findUnique({
+      where: { id },
+      select: { role: true, deletedAt: true, mustChangePassword: true },
+    });
   }
 
   async listUsers(skip: number, take: number): Promise<{ items: User[]; total: number }> {
@@ -99,7 +120,8 @@ export class AuthRepository {
 
   /**
    * Смена пароля по ссылке восстановления. Одной транзакцией:
-   *  · новый хеш пароля;
+   *  · новый хеш пароля; признак временного пароля, его срок и исход письма
+   *    снимаются: пароль выбрал сам человек (К-Б.10);
    *  · использованная ссылка гасится;
    *  · прочие неиспользованные ссылки этого человека гасятся — письмо могло
    *    быть запрошено несколько раз, и живой должна остаться ни одна;
@@ -121,11 +143,47 @@ export class AuthRepository {
         where: { userId, usedAt: null },
         data: { usedAt: now },
       });
-      await tx.user.update({ where: { id: userId }, data: { passwordHash } });
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, ...OWN_PASSWORD } });
       await tx.refreshToken.updateMany({
         where: { userId, revokedAt: null },
         data: { revokedAt: now },
       });
+    });
+  }
+
+  /**
+   * Смена своего пароля вошедшим пользователем (POST /auth/change-password).
+   *
+   * Одной транзакцией под блокировкой строки: хеш сверяется с тем, по которому
+   * сервис проверил текущий пароль. Если между проверкой и записью владелец
+   * выпустил новый временный пароль, хеш уже другой, и смена отклоняется:
+   * иначе старый временный пароль пережил бы перегенерацию (К-В.4).
+   *
+   * Новый хеш, признак временного пароля снят, все refresh-токены отозваны,
+   * неиспользованные ссылки восстановления погашены.
+   *
+   * @returns false, если хеш успел смениться.
+   */
+  async changeOwnPassword(
+    userId: string,
+    expectedHash: string,
+    passwordHash: string,
+    now: Date,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ password_hash: string }>>`
+        SELECT "password_hash" FROM "users" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      if (locked[0]?.password_hash !== expectedHash) return false;
+      await tx.user.update({ where: { id: userId }, data: { passwordHash, ...OWN_PASSWORD } });
+      await tx.refreshToken.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.passwordResetToken.updateMany({
+        where: { userId, usedAt: null },
+        data: { usedAt: now },
+      });
+      return true;
     });
   }
 

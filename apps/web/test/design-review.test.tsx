@@ -311,7 +311,7 @@ describe('п. 19–21: формы и движение', () => {
     const password = screen.getByLabelText('Пароль');
     await waitFor(() => expect(password).toHaveAttribute('aria-invalid', 'true'));
     expect(
-      screen.getByText('Не короче 8 символов, минимум одна буква и одна цифра'),
+      screen.getByText('Не короче 8 символов, минимум одна латинская буква (A-Z) и одна цифра'),
     ).toBeInTheDocument();
     expect(password.getAttribute('aria-describedby')).toMatch(/password-hint/);
     expect(password.getAttribute('aria-describedby')).toMatch(/password-error/);

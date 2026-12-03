@@ -11,7 +11,12 @@ import type {
   WorkScope,
 } from '@renovateam/pricing-core';
 
-export type UserRole = 'CLIENT' | 'ESTIMATOR' | 'ADMIN';
+/**
+ * Роль учётной записи. `SUPER_ADMIN` владелец (все права), `ADMIN` созданный
+ * им администратор (всё, кроме ставок и раздела «Сотрудники»). План
+ * 2026-12-admin-users, контракт §3.1.
+ */
+export type UserRole = 'CLIENT' | 'ESTIMATOR' | 'ADMIN' | 'SUPER_ADMIN';
 
 export type RequestStatus =
   'NEW' | 'IN_PROGRESS' | 'NEEDS_INFO' | 'QUOTE_READY' | 'ACCEPTED' | 'REJECTED';
@@ -84,7 +89,13 @@ export type Permission =
   | 'pricing.rates.read'
   | 'pricing.rates.write'
   | 'users.read'
-  | 'files.download_any';
+  | 'files.download_any'
+  | 'staff.read'
+  | 'staff.create'
+  | 'staff.update'
+  | 'staff.password.reset'
+  | 'staff.role.change'
+  | 'staff.delete';
 
 export interface AuthUser {
   id: string;
@@ -99,11 +110,20 @@ export interface AuthUser {
    * не несёт, и тогда у пользователя нет ни одного права.
    */
   permissions?: readonly Permission[];
+  /**
+   * Пароль временный: до смены сайт показывает только экран смены пароля, а
+   * сервер на прочие запросы отвечает `403 PASSWORD_CHANGE_REQUIRED`.
+   * Необязательно в типе по той же причине, что и права: сервер прошлой
+   * версии поля не несёт, и тогда смена не требуется.
+   */
+  mustChangePassword?: boolean;
 }
 
 export interface MeResponse extends AuthUser {
   phone: string;
   address: string;
+  /** Срок временного пароля (ISO); `null`, если пароль выбран самим человеком. */
+  tempPasswordExpiresAt?: string | null;
 }
 
 export interface LoginResponse {
@@ -187,6 +207,8 @@ export interface StatusLogEntry {
   actorName?: string | null;
   /** Переход сделан администратором вне обычного графа. */
   manual?: boolean;
+  /** Автор перехода удалён (мягко). Клиенту всегда `false`. */
+  actorDeleted?: boolean;
   comment: string | null;
   createdAt: string;
 }
@@ -336,4 +358,76 @@ export interface UploadUrlResponse {
 export interface DownloadUrlResponse {
   url: string;
   expiresAt: string;
+}
+
+/* ------------------------------- сотрудники (§3.3) ------------------------------- */
+
+/** Роли сотрудников в списке раздела «Сотрудники». */
+export type StaffRole = 'SUPER_ADMIN' | 'ADMIN' | 'ESTIMATOR';
+
+/**
+ * Роль, которую можно назначить. Сейчас сервер отдаёт одно значение `ADMIN`
+ * (решение заказчика 7а.3); тип шире, чтобы новая роль в серверной константе
+ * появилась в форме без правки сайта (К-Д.2).
+ */
+export type AssignableStaffRole = StaffRole;
+
+/** Статус пароля по часам сервера: сайт часы браузера не использует. */
+export type PasswordState = 'ACTIVE' | 'PENDING' | 'EXPIRED';
+
+export interface StaffMember {
+  id: string;
+  fullName: string;
+  email: string;
+  /** `+374XXXXXXXX`. */
+  phone: string;
+  role: StaffRole;
+  mustChangePassword: boolean;
+  tempPasswordExpiresAt: string | null;
+  tempPasswordExpired: boolean;
+  passwordState: PasswordState;
+  /**
+   * Исход последнего письма с временным паролем: `true` принято каналом,
+   * `false` не принято, `null` письма не было или пароль уже не временный.
+   */
+  passwordEmailSent: boolean | null;
+  createdAt: string;
+  createdBy: { id: string; fullName: string } | null;
+  /** Строка самого владельца: пометка «Это вы». */
+  isSelf: boolean;
+  /** Что можно сделать с записью. Решает сервер, сайт только показывает. */
+  can: {
+    edit: boolean;
+    editEmail: boolean;
+    resetPassword: boolean;
+    changeRole: boolean;
+    delete: boolean;
+  };
+}
+
+export interface StaffListResponse {
+  items: StaffMember[];
+  assignableRoles: AssignableStaffRole[];
+  tempPasswordTtlHours: number;
+}
+
+export interface StaffDetailResponse {
+  staff: StaffMember;
+  assignableRoles: AssignableStaffRole[];
+  tempPasswordTtlHours: number;
+}
+
+export interface CreateStaffBody {
+  fullName: string;
+  email: string;
+  phone: string;
+  role: string;
+}
+
+export type UpdateStaffBody = Partial<Pick<CreateStaffBody, 'fullName' | 'email' | 'phone'>>;
+
+/** Ответ создания и перегенерации: пароля в нём нет, только исход письма. */
+export interface StaffPasswordResult {
+  staff: StaffMember;
+  passwordEmailSent: boolean;
 }

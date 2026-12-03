@@ -250,13 +250,13 @@ export class RequestsService implements RequestsPublicService {
     options: { withActorNames: boolean },
   ): Promise<StatusLogView[]> {
     const entries = await this.repository.listStatusLog(requestId);
-    const names = new Map<string, string>();
+    const actors = new Map<string, { name: string; deleted: boolean }>();
     if (options.withActorNames) {
       const actorIds = [
         ...new Set(entries.map((entry) => entry.actorId).filter((id): id is string => !!id)),
       ];
       for (const user of await this.auth.getUsersByIds(actorIds)) {
-        names.set(user.id, user.fullName);
+        actors.set(user.id, { name: user.fullName, deleted: user.deleted });
       }
     }
     return entries.map((entry) => ({
@@ -264,7 +264,10 @@ export class RequestsService implements RequestsPublicService {
       fromStatus: entry.fromStatus,
       toStatus: entry.toStatus,
       actorId: entry.actorId,
-      actorName: entry.actorId ? (names.get(entry.actorId) ?? null) : null,
+      actorName: entry.actorId ? (actors.get(entry.actorId)?.name ?? null) : null,
+      // Сотрудник удалён мягко: имя на месте, сайт пишет «(удалён)» (К-Е.5).
+      // Клиенту автор не показывается вовсе, поэтому всегда false.
+      actorDeleted: entry.actorId ? (actors.get(entry.actorId)?.deleted ?? false) : false,
       manual: entry.isManual,
       comment: entry.comment,
       createdAt: entry.createdAt.toISOString(),
@@ -404,8 +407,18 @@ export class RequestsService implements RequestsPublicService {
     });
   }
 
-  /** Лента заявки. Метаданные вложений берутся из уже собранного списка файлов. */
-  private async buildComments(requestId: string, files: RequestFileView[]): Promise<CommentView[]> {
+  /**
+   * Лента заявки. Метаданные вложений берутся из уже собранного списка файлов.
+   *
+   * Клиенту различие ролей компании не нужно: сообщения владельца
+   * (SUPER_ADMIN) он видит как от администратора (К-З.8). В базе остаётся
+   * фактическая роль, сотрудники видят её как есть.
+   */
+  private async buildComments(
+    requestId: string,
+    files: RequestFileView[],
+    options: { forStaff: boolean },
+  ): Promise<CommentView[]> {
     const [rows, links] = await Promise.all([
       this.repository.listComments(requestId),
       this.repository.listCommentFileLinks([requestId]),
@@ -434,7 +447,7 @@ export class RequestsService implements RequestsPublicService {
         id: row.authorId,
         name: row.authorId ? (authors.get(row.authorId)?.fullName ?? null) : null,
         // Роль — из самой записи, а не из профиля: она могла смениться.
-        role: row.authorRole,
+        role: options.forStaff ? row.authorRole : roleForClient(row.authorRole),
       },
       text: row.text,
       createdAt: row.createdAt.toISOString(),
@@ -931,7 +944,7 @@ export class RequestsService implements RequestsPublicService {
     const view = await this.toView(request);
     const [statusLog, comments] = await Promise.all([
       this.getStatusLog(request.id, options),
-      this.buildComments(request.id, view.files),
+      this.buildComments(request.id, view.files, { forStaff: options.withActorNames }),
     ]);
     return { ...view, statusLog, comments };
   }
@@ -1069,4 +1082,9 @@ function failed(id: string): BulkReportItem {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** Роль автора сообщения для клиента: владелец показывается администратором (К-З.8). */
+function roleForClient(role: UserRole): UserRole {
+  return role === UserRole.SUPER_ADMIN ? UserRole.ADMIN : role;
 }

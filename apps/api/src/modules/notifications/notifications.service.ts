@@ -16,22 +16,24 @@ export class NotificationsService implements NotificationsPublicService {
 
   async send(event: NotificationEvent): Promise<NotificationDelivery> {
     let accepted = false;
+    const failures: string[] = [];
     for (const channel of this.channels) {
       if (!channel.supports(event)) continue;
       try {
         await channel.send(event);
         accepted = true;
       } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        failures.push(`${channel.name}: ${reason}`);
         this.logger.error(
-          `канал ${channel.name} не доставил "${event.type}" на ${event.to}: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
+          `канал ${channel.name} не доставил "${event.type}" на ${event.to}: ${reason}`,
         );
       }
     }
     // Ни один канал не взял событие — это тоже недоставка, а не тишина.
     if (!accepted) {
       this.logger.error(`событие "${event.type}" для ${event.to} не принял ни один канал`);
+      return { accepted, error: failures.join('; ') || 'no channel supports the event' };
     }
     return { accepted };
   }

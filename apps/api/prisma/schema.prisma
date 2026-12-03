@@ -19,11 +19,13 @@ datasource db {
 // Enum-ы
 // ---------------------------------------------------------------------------
 
-/// Роль учётной записи. В MVP сметчик и админ различаются только этим флагом.
+/// Роль учётной записи. Права роли: apps/api/src/common/auth/permissions.ts.
+/// SUPER_ADMIN владелец (миграция 0008), назначается SQL после выкатки.
 enum UserRole {
   CLIENT
   ESTIMATOR
   ADMIN
+  SUPER_ADMIN
 }
 
 /// Язык интерфейса и писем.
@@ -109,12 +111,20 @@ enum AdminActionType {
   /// Смена статуса администратором вне графа TRANSITIONS.
   REQUEST_STATUS_MANUAL
   CHAT_LEAD_DELETE
+  /// Раздел «Сотрудники» (миграция 0008).
+  STAFF_CREATE
+  STAFF_UPDATE
+  STAFF_PASSWORD_RESET
+  STAFF_ROLE_CHANGE
+  STAFF_DELETE
 }
 
 /// Над чем совершено действие из журнала admin_actions.
 enum AdminActionTarget {
   REQUEST
   CHAT_SESSION
+  /// Учётная запись сотрудника (миграция 0008).
+  STAFF_USER
 }
 
 /// Чем получен текст ответа бота (docs/CHAT.md §8). Для сообщений посетителя null.
@@ -145,6 +155,16 @@ model User {
   locale          Locale    @default(RU)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// TRUE: пароль временный, до смены сервер отвечает только на /auth/me и /auth/change-password.
+  mustChangePassword    Boolean   @default(false) @map("must_change_password")
+  /// Срок временного пароля. NULL: пароль выбран самим человеком.
+  tempPasswordExpiresAt DateTime? @map("temp_password_expires_at") @db.Timestamptz(3)
+  /// Мягкое удаление сотрудника. Строка остаётся ради имени в журналах.
+  deletedAt             DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// Кто завёл сотрудника. FK и частичный индекс телефона сотрудников задаёт миграция 0008.
+  createdById           String?   @map("created_by_id") @db.Uuid
+  /// Исход последнего письма с временным паролем; NULL: не было или пароль не временный.
+  tempPasswordEmailSent Boolean?  @map("temp_password_email_sent")
 
   verificationTokens  VerificationToken[]
   passwordResetTokens PasswordResetToken[]

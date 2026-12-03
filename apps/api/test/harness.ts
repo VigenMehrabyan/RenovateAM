@@ -1,5 +1,7 @@
 import { Test } from '@nestjs/testing';
-import type { INestApplication } from '@nestjs/common';
+import { RequestMethod, type INestApplication } from '@nestjs/common';
+import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { ModulesContainer } from '@nestjs/core';
 import { Client } from 'pg';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -9,6 +11,9 @@ import { MemoryEmailChannel } from '../src/modules/notifications/channels/memory
 import { MemoryStorage } from '../src/modules/files/storage/memory.storage';
 import { DEFAULT_RATE_VALUES } from '../src/modules/pricing/pricing.service';
 import { UserRole } from '../src/generated/prisma/enums';
+import { IS_PUBLIC_KEY } from '../src/common/decorators/public.decorator';
+import { ALLOW_PENDING_PASSWORD_CHANGE_KEY } from '../src/common/decorators/allow-pending-password-change.decorator';
+import { PERMISSIONS_KEY } from '../src/common/decorators/require-permissions.decorator';
 
 /** Доступна ли реальная БД для интеграционных тестов. */
 export const DATABASE_AVAILABLE = Boolean(
@@ -171,12 +176,25 @@ export async function createClient(
   };
 }
 
-/** Создаёт сотрудника напрямую в БД: эндпоинта создания персонала в MVP нет. */
+/**
+ * Телефон сотрудника, уникальный в прогоне: среди действующих сотрудников
+ * номер уникален (частичный индекс users_staff_phone_key, миграция 0008),
+ * и общий номер уронил бы любой тест с двумя сотрудниками.
+ */
+export function uniqueStaffPhone(): string {
+  userCounter += 1;
+  return `+374110${String(userCounter % 100_000).padStart(5, '0')}`;
+}
+
+/**
+ * Создаёт сотрудника напрямую в БД, минуя раздел «Сотрудники»: так тесты
+ * получают сотрудника с известным паролем и без флага смены пароля.
+ */
 export async function createStaff(
   context: TestContext,
   role: UserRole = UserRole.ESTIMATOR,
 ): Promise<TestUser> {
-  userCounter += 1;
+  const phone = uniqueStaffPhone();
   const email = `staff${userCounter}.${Date.now()}@example.com`;
   const password = 'Password1';
   const bcrypt = await import('bcryptjs');
@@ -184,9 +202,9 @@ export async function createStaff(
   const { rows } = await context.db.query<{ id: string }>(
     `INSERT INTO "users"
        ("id","full_name","email","email_verified_at","phone","address","password_hash","role","locale","created_at","updated_at")
-     VALUES (gen_random_uuid(), $1, $2, now(), '+37411000099', 'Yerevan', $3, $4, 'RU', now(), now())
+     VALUES (gen_random_uuid(), $1, $2, now(), $5, 'Yerevan', $3, $4, 'RU', now(), now())
      RETURNING "id"`,
-    [`Staff ${userCounter}`, email, await bcrypt.hash(password, 10), role],
+    [`Staff ${userCounter}`, email, await bcrypt.hash(password, 10), role, phone],
   );
 
   const loginResponse = await context
@@ -294,4 +312,191 @@ export async function waitForLockWaiter(db: Client): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
   throw new Error('запрос приложения так и не упёрся в блокировку');
+}
+
+/** Владелец: SUPER_ADMIN напрямую в БД (через API его не создать, К-Д.4). */
+export async function createSuperAdmin(context: TestContext): Promise<TestUser> {
+  return createStaff(context, UserRole.SUPER_ADMIN);
+}
+
+/** Последнее письмо с временным паролем этому адресату (STAFF_INVITE или STAFF_TEMP_PASSWORD). */
+export function lastPasswordEmail(context: TestContext, email: string) {
+  const message = [...context.mail.all()]
+    .reverse()
+    .find(
+      (item) =>
+        item.to === email && (item.type === 'STAFF_INVITE' || item.type === 'STAFF_TEMP_PASSWORD'),
+    );
+  if (!message) throw new Error(`письма с паролем для ${email} нет`);
+  return message;
+}
+
+/** Временный пароль из последнего письма сотруднику: строка «Временный пароль: ...». */
+export function extractTemporaryPassword(context: TestContext, email: string): string {
+  const message = lastPasswordEmail(context, email);
+  const match =
+    /(?:Временный пароль|Temporary password|Ժամանակավոր գաղտնաբառ): ([A-Za-z0-9]+)/.exec(
+      message.text,
+    );
+  if (!match?.[1]) throw new Error(`в письме нет временного пароля`);
+  return match[1];
+}
+
+/** Маршрут приложения с метаданными обработчика. */
+export interface AppRoute {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Полный путь с префиксом, параметры как в объявлении: `/api/v1/admin/staff/:id`. */
+  path: string;
+  isPublic: boolean;
+  allowPendingPasswordChange: boolean;
+  permissions: string[];
+}
+
+/**
+ * Все маршруты приложения, снятые с контроллеров, которые Nest реально
+ * подключил, а не выписанные руками: новый эндпоинт попадает в проверки
+ * сам. Тот же список сверяется с роутером Express (`routerSignatures`).
+ */
+export function listRoutes(context: TestContext): AppRoute[] {
+  const routes: AppRoute[] = [];
+  const modules = context.app.get(ModulesContainer);
+  for (const moduleRef of modules.values()) {
+    for (const wrapper of moduleRef.controllers.values()) {
+      const controller = wrapper.metatype as (new (...args: never[]) => unknown) | null;
+      if (!controller) continue;
+      const base = String(Reflect.getMetadata(PATH_METADATA, controller) ?? '');
+      const proto = controller.prototype as Record<string, unknown>;
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        if (name === 'constructor') continue;
+        const handler = proto[name];
+        if (typeof handler !== 'function') continue;
+        const path = Reflect.getMetadata(PATH_METADATA, handler) as string | string[] | undefined;
+        const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined;
+        if (path === undefined || method === undefined) continue;
+        const meta = <T>(key: string): T | undefined =>
+          (Reflect.getMetadata(key, handler) ?? Reflect.getMetadata(key, controller)) as
+            T | undefined;
+        for (const sub of Array.isArray(path) ? path : [path]) {
+          routes.push({
+            method: RequestMethod[method] as AppRoute['method'],
+            path: joinPath(API_PREFIX, base, sub),
+            isPublic: meta<boolean>(IS_PUBLIC_KEY) === true,
+            allowPendingPasswordChange:
+              Reflect.getMetadata(ALLOW_PENDING_PASSWORD_CHANGE_KEY, handler) === true,
+            permissions: [
+              ...((Reflect.getMetadata(PERMISSIONS_KEY, controller) as string[] | undefined) ?? []),
+              ...((Reflect.getMetadata(PERMISSIONS_KEY, handler) as string[] | undefined) ?? []),
+            ],
+          });
+        }
+      }
+    }
+  }
+  return routes;
+}
+
+/** Подписи «МЕТОД путь» всех маршрутов роутера Express: сверка полноты listRoutes. */
+export function routerSignatures(context: TestContext): string[] {
+  const instance = context.app.getHttpAdapter().getInstance() as {
+    router?: { stack: Array<{ route?: { path: string; methods: Record<string, boolean> } }> };
+  };
+  const signatures: string[] = [];
+  for (const layer of instance.router?.stack ?? []) {
+    if (!layer.route) continue;
+    for (const [method, enabled] of Object.entries(layer.route.methods)) {
+      if (enabled && method !== '_all')
+        signatures.push(`${method.toUpperCase()} ${layer.route.path}`);
+    }
+  }
+  return signatures;
+}
+
+function joinPath(...parts: string[]): string {
+  return (
+    '/' +
+    parts
+      .flatMap((part) => part.split('/'))
+      .filter((segment) => segment !== '')
+      .join('/')
+  );
+}
+
+export interface CreatedStaff {
+  id: string;
+  email: string;
+  phone: string;
+  fullName: string;
+  /** Временный пароль из письма, а не из ответа API: в ответе его нет. */
+  temporaryPassword: string;
+  /** Тело ответа создания целиком. */
+  body: Record<string, unknown>;
+}
+
+let createdCounter = 0;
+
+/** Создаёт сотрудника через раздел «Сотрудники» от лица владельца. */
+export async function createStaffViaApi(
+  context: TestContext,
+  owner: TestUser,
+  overrides: Partial<{ fullName: string; email: string; phone: string; role: string }> = {},
+): Promise<CreatedStaff> {
+  createdCounter += 1;
+  const payload = {
+    fullName: `Анна Петросян`,
+    email: `anna${createdCounter}.${Date.now()}@example.com`,
+    phone: uniqueStaffPhone(),
+    role: 'ADMIN',
+    ...overrides,
+  };
+  const response = await context
+    .http()
+    .post(url('/admin/staff'))
+    .set('Authorization', `Bearer ${owner.accessToken}`)
+    .send(payload)
+    .expect(201);
+  const body = response.body as { staff: { id: string; email: string } };
+  return {
+    id: body.staff.id,
+    email: body.staff.email,
+    phone: payload.phone,
+    fullName: payload.fullName,
+    temporaryPassword: extractTemporaryPassword(context, body.staff.email),
+    body: response.body as Record<string, unknown>,
+  };
+}
+
+/** Пароль, который сотрудник задаёт себе вместо временного. */
+export const OWN_STAFF_PASSWORD = 'MyOwnPassw0rd';
+
+/**
+ * Первый вход временным паролем и смена его на свой: дальше сотрудник
+ * работает как обычно. Возвращает пользователя с токеном после смены.
+ */
+export async function activateStaff(context: TestContext, staff: CreatedStaff): Promise<TestUser> {
+  const login = await context
+    .http()
+    .post(url('/auth/login'))
+    .send({ email: staff.email, password: staff.temporaryPassword })
+    .expect(200);
+  const changed = await context
+    .http()
+    .post(url('/auth/change-password'))
+    .set('Authorization', `Bearer ${login.body.accessToken as string}`)
+    .send({ currentPassword: staff.temporaryPassword, newPassword: OWN_STAFF_PASSWORD })
+    .expect(200);
+  return {
+    id: staff.id,
+    email: staff.email,
+    password: OWN_STAFF_PASSWORD,
+    accessToken: changed.body.accessToken as string,
+  };
+}
+
+/** Значение cookie refresh из ответа входа или смены пароля. */
+export function refreshCookie(response: { headers: Record<string, unknown> }): string {
+  const raw = response.headers['set-cookie'];
+  const list = Array.isArray(raw) ? (raw as string[]) : typeof raw === 'string' ? [raw] : [];
+  const cookie = list.find((item) => item.startsWith('renovateam_rt='));
+  if (!cookie) throw new Error('cookie refresh не выставлен');
+  return cookie.split(';')[0]!;
 }

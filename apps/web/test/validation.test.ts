@@ -39,7 +39,7 @@ describe('форма регистрации', () => {
     }
   });
 
-  it('проверяет правила пароля: 8+, буква и цифра', () => {
+  it('проверяет правила пароля: 8+, латинская буква и цифра', () => {
     const short = registerSchema.safeParse({ ...validRegistration, password: 'ren1' });
     expect(firstMessage(short)).toBe('auth.validation.passwordShort');
 
@@ -49,7 +49,13 @@ describe('форма регистрации', () => {
     const noLetter = registerSchema.safeParse({ ...validRegistration, password: '12345678' });
     expect(firstMessage(noLetter)).toBe('auth.validation.passwordWeak');
 
-    expect(registerSchema.safeParse({ ...validRegistration, password: 'Ремонт2026' }).success).toBe(
+    // Буква только латинская, как на сервере (ответ заказчика 3).
+    for (const password of ['Пароль123', 'Ծածկագիր2026']) {
+      const result = registerSchema.safeParse({ ...validRegistration, password });
+      expect(result.success, password).toBe(false);
+      expect(firstMessage(result)).toBe('auth.validation.passwordWeak');
+    }
+    expect(registerSchema.safeParse({ ...validRegistration, password: 'Parol123' }).success).toBe(
       true,
     );
   });

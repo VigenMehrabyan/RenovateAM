@@ -253,6 +253,9 @@ export function AdminRequestPage(): JSX.Element {
                 <p className="tnum text-xs text-ink-600">
                   {formatDateTime(entry.createdAt, i18n.language)}
                   {entry.actorName ? `, ${entry.actorName}` : ''}
+                  {entry.actorName && entry.actorDeleted ? (
+                    <span className="text-ink-500"> {t('admin.request.log.deletedActor')}</span>
+                  ) : null}
                 </p>
                 {entry.comment ? (
                   <p className="user-text mt-1 text-xs text-ink-600">{entry.comment}</p>

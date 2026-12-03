@@ -11,6 +11,11 @@ export interface AuthUser {
    * каждый запрос, в токен не пишутся.
    */
   permissions: readonly Permission[];
+  /**
+   * Пароль временный, ещё не сменён. У сотрудников читается из базы на каждом
+   * запросе (JwtAuthGuard), в токен не пишется; у клиентов всегда false.
+   */
+  mustChangePassword: boolean;
 }
 
 /**

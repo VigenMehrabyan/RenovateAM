@@ -44,6 +44,7 @@ export interface CommentAuthorView {
   id: string | null;
   /** null, если учётной записи больше нет: остаётся роль и дата. */
   name: string | null;
+  /** Клиенту-владельцу SUPER_ADMIN приходит как ADMIN (К-З.8). */
   role: UserRole;
 }
 
@@ -89,6 +90,8 @@ export interface StatusLogView {
   actorId: string | null;
   /** ФИО автора перехода. Только сотруднику; клиенту всегда null (К-П3.8). */
   actorName: string | null;
+  /** Автор удалён (мягко). Только сотруднику; клиенту всегда false (К-Е.5). */
+  actorDeleted: boolean;
   /** Переход сделан администратором вне графа. */
   manual: boolean;
   comment: string | null;

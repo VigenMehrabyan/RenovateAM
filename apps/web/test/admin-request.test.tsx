@@ -361,6 +361,41 @@ describe('карточка: журнал статусов', () => {
     expect(entries[2]?.textContent).not.toMatch(/,\s*$/);
     expect(within(entries[2] as HTMLElement).getByText('вручную')).toBeInTheDocument();
   });
+
+  it('удалённый сотрудник: имя на месте и пометка «(удалён)» (К-Е.5)', async () => {
+    mockAdminCard({
+      statusLog: [
+        {
+          id: 'l1',
+          fromStatus: 'NEW',
+          toStatus: 'IN_PROGRESS',
+          actorId: 'gone',
+          actorName: 'Нарек Акопян',
+          actorDeleted: true,
+          manual: false,
+          comment: null,
+          createdAt: '2026-11-27T09:12:00Z',
+        },
+        {
+          id: 'l2',
+          fromStatus: 'IN_PROGRESS',
+          toStatus: 'NEEDS_INFO',
+          actorId: 'a',
+          actorName: 'Анна Админова',
+          actorDeleted: false,
+          manual: false,
+          comment: null,
+          createdAt: '2026-11-28T09:12:00Z',
+        },
+      ],
+    });
+    renderWithProviders(<App />, { route: '/admin/requests/r1', user: ADMIN });
+    const log = (await screen.findByText('Журнал статусов')).parentElement as HTMLElement;
+    const entries = within(log).getAllByRole('listitem');
+    expect(entries[0]).toHaveTextContent('Нарек Акопян (удалён)');
+    expect(entries[1]).toHaveTextContent('Анна Админова');
+    expect(entries[1]).not.toHaveTextContent('(удалён)');
+  });
 });
 
 describe('карточка: архив и удаление', () => {
