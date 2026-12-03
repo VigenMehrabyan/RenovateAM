@@ -31,6 +31,15 @@ export class FilesRepository {
     });
   }
 
+  /** Ключи всех файлов заявки, подтверждённых и нет. */
+  async listStorageKeysByRequest(requestId: string): Promise<string[]> {
+    const rows = await this.prisma.requestFile.findMany({
+      where: { requestId },
+      select: { storageKey: true },
+    });
+    return rows.map((row) => row.storageKey);
+  }
+
   async countUploadedByRequest(requestId: string): Promise<number> {
     return this.prisma.requestFile.count({ where: { requestId, uploadedAt: { not: null } } });
   }

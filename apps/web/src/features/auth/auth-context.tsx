@@ -15,7 +15,7 @@ import {
 import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '@/lib/api';
-import type { AuthUser } from '@/lib/api-types';
+import type { AuthUser, Permission } from '@/lib/api-types';
 import { clearSession, refreshAccessToken, setSessionLostHandler } from '@/lib/http';
 
 export interface AuthContextValue {
@@ -158,7 +158,24 @@ export function useAuth(): AuthContextValue {
   return context;
 }
 
-/** Сотрудник — сметчик или админ (MVP §3). */
+/**
+ * Есть ли у пользователя право. Единственное место на сайте, где решается
+ * «показывать или нет»: сравнения с ролью (`role === 'ADMIN'`) в экранах нет,
+ * иначе новая роль из матрицы прав потребовала бы переписывать проверки.
+ * Права приходят с сервера (`/auth/me`, `/auth/login`); нет поля: нет прав.
+ * Скрытая кнопка не защита, сервер проверяет право на каждом запросе.
+ */
+export function can(user: AuthUser | null | undefined, permission: Permission): boolean {
+  return user?.permissions?.includes(permission) ?? false;
+}
+
+/** `can` для текущего пользователя: `const allowed = useCan(); allowed('requests.delete')`. */
+export function useCan(): (permission: Permission) => boolean {
+  const { user } = useAuth();
+  return useCallback((permission: Permission) => can(user, permission), [user]);
+}
+
+/** Сотрудник: тот, кому открыт вход в админку (MVP §3). */
 export function isStaff(user: AuthUser | null): boolean {
-  return user?.role === 'ESTIMATOR' || user?.role === 'ADMIN';
+  return can(user, 'admin.access');
 }

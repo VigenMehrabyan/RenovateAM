@@ -13,10 +13,14 @@
  */
 import type { ApiLocale } from '@/i18n';
 import { apiRequest } from '@/lib/http';
+import type { BulkReport } from '@/lib/api-types';
 import type {
   AdminChatSessionView,
   AdminChatSessionsResponse,
+  ChatBulkBody,
   ChatContactsPayload,
+  ChatLeadsPreview,
+  ChatPreviewBody,
   ChatReplyResponse,
   ChatSessionCreated,
 } from './types';
@@ -97,4 +101,15 @@ export const adminChatApi = {
   /** `POST /admin/chat/sessions/:id/handled`. */
   markHandled: (id: string) =>
     apiRequest<AdminChatSessionView>(`/admin/chat/sessions/${id}/handled`, { method: 'POST' }),
+
+  /**
+   * `POST /admin/chat/sessions/bulk/delete`: удаление лидов навсегда. Страница
+   * разговора шлёт `{ ids: [id] }`. Отчёт той же формы, что у заявок.
+   */
+  bulkDelete: (body: ChatBulkBody) =>
+    apiRequest<BulkReport>('/admin/chat/sessions/bulk/delete', { method: 'POST', body }),
+
+  /** `POST /admin/chat/sessions/bulk/preview`: состав выбора для диалога. */
+  bulkPreview: (body: ChatPreviewBody) =>
+    apiRequest<ChatLeadsPreview>('/admin/chat/sessions/bulk/preview', { method: 'POST', body }),
 };

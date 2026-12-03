@@ -35,6 +35,8 @@
     --font-display: 'Cormorant Garamond', 'Noto Serif Armenian', Georgia, serif;
     --glass-shadow: 0 24px 64px -32px rgb(14 43 37 / 25%), inset 0 1px 0 rgb(255 255 255 / 85%);
     --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    /* Затемнение под модальным диалогом, тот же тон, что у чата. */
+    --scrim: rgb(12 35 30 / 32%);
   }
   html[lang='hy'] {
     --font-ui: 'Noto Sans Armenian', 'Noto Sans', system-ui, sans-serif;
@@ -1136,5 +1138,399 @@
   }
   .calculator-form > button {
     min-height: 48px;
+  }
+}
+
+/* ------------------------------ списки админки ------------------------------
+   docs/requirements/2026-12-admin-archive-delete-design.md §1-§5: строка и
+   карточка с кликом по всей площади, вкладки, панель действий, диалог
+   подтверждения, уведомления. Цвета только из токенов tailwind.config.ts. */
+@layer components {
+  /* Армянский в верхнем регистре читается хуже и длиннее. */
+  html[lang='hy'] .data-table thead th {
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .data-row {
+    cursor: pointer;
+    background-color: #fff;
+    transition: background-color 120ms;
+  }
+  .data-row:has(.row-link:focus-visible) {
+    background-color: #edf1ee;
+  }
+  .data-row:active {
+    background-color: #dbe2de;
+  }
+  /* Выбранная строка: фон accent-50 и полоса слева. Наведение её не
+     перекрашивает: выбранную от наведённой отличают полоса и чекбокс. */
+  .data-row[data-selected='true'],
+  .data-row[data-selected='true']:hover {
+    background-color: #e7eeea;
+  }
+  .data-row[data-selected='true'] > td:first-child {
+    box-shadow: inset 3px 0 0 #0e2b25;
+  }
+
+  .data-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #dbe2de;
+    border-radius: 12px;
+    background-color: #fff;
+    cursor: pointer;
+  }
+  .data-card[data-selectable='true'] {
+    grid-template-columns: 44px minmax(0, 1fr);
+    padding-left: 0.25rem;
+  }
+  .data-card:active,
+  .data-card:has(.row-link:focus-visible) {
+    background-color: #edf1ee;
+  }
+  .data-card[data-selected='true'],
+  .data-card[data-selected='true']:hover {
+    border-color: #0e2b25;
+    background-color: #e7eeea;
+    box-shadow: inset 3px 0 0 #0e2b25;
+  }
+
+  /* Перезапрос после операции: прежние строки на месте, без скачка высоты. */
+  .list-busy {
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  .queue-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    border-bottom: 1px solid #dbe2de;
+  }
+  .tab-link {
+    display: inline-flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0 1rem;
+    border-radius: 12px 12px 0 0;
+    color: #5a6b65;
+    font-size: 0.875rem;
+    font-weight: 500;
+    white-space: nowrap;
+    outline-offset: -2px;
+  }
+  .tab-link:hover {
+    color: #10201c;
+    background-color: #edf1ee;
+  }
+  .tab-link:active {
+    background-color: #dbe2de;
+  }
+  .tab-link[aria-current='page'] {
+    color: #0e2b25;
+    font-weight: 600;
+    box-shadow: inset 0 -2px 0 #0e2b25;
+  }
+  .tab-count {
+    min-width: 1.5rem;
+    border-radius: 9999px;
+    padding: 0 0.5rem;
+    /* ink-200, а не ink-100: фон страницы сам ink-100, и пилюля исчезала. */
+    background-color: #dbe2de;
+    color: #3a4a44;
+    font-size: 0.75rem;
+    line-height: 1.25rem;
+    text-align: center;
+  }
+  .tab-link[aria-current='page'] .tab-count {
+    background-color: #0e2b25;
+    color: #f3f6f4;
+  }
+  .tab-count-empty {
+    width: 1.5rem;
+    min-width: 1.5rem;
+    height: 1.25rem;
+  }
+
+  .pill,
+  .manual-badge {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid;
+    border-radius: 9999px;
+    padding: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+    white-space: nowrap;
+  }
+  .manual-badge {
+    border-color: #eadcbd;
+    background-color: #f7f1e3;
+    color: #6e5522;
+  }
+
+  /* Почта без пробелов: рвать в любом месте можно только её. */
+  .email-text {
+    overflow-wrap: anywhere;
+  }
+
+  .archived-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .archived-notice-action {
+    width: 100%;
+  }
+
+  .icon-button {
+    display: inline-flex;
+    min-height: 44px;
+    min-width: 44px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    color: #10201c;
+  }
+  .icon-button:hover:not(:disabled) {
+    background-color: #edf1ee;
+  }
+  .icon-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
+
+  /* Панель действий: в потоке после списка, прилипает к низу окна. На
+     телефоне во всю ширину экрана (поля Page 16 px), две строки. */
+  .bulk-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin: 0.75rem -1rem 0;
+    border-top: 1px solid #dbe2de;
+    background-color: #fff;
+    box-shadow: 0 -8px 24px -16px rgba(10, 31, 26, 0.28);
+    padding: 0.75rem 1rem calc(12px + env(safe-area-inset-bottom));
+  }
+  .bulk-bar-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .bulk-bar-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    margin-top: 0.5rem;
+  }
+  .bulk-bar[data-single='true'] .bulk-bar-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .selection-banner {
+    justify-content: flex-start;
+  }
+
+  /* Диалог подтверждения. На телефоне у верхнего края: клавиатура снизу
+     не закрывает поле ввода числа. */
+  .confirm-dialog {
+    width: calc(100vw - 32px);
+    max-width: 30rem;
+    max-height: calc(var(--dialog-viewport-height, 100dvh) - 32px);
+    margin: 16px auto auto;
+    padding: 0;
+    overflow-y: auto;
+    border: 1px solid #dbe2de;
+    border-radius: 16px;
+    background: #fff;
+    color: #10201c;
+    box-shadow: 0 32px 72px -24px rgba(14, 43, 37, 0.38);
+  }
+  .confirm-dialog::backdrop {
+    background: var(--scrim);
+  }
+  .confirm-dialog-body {
+    padding: 1rem 1rem 0;
+  }
+  /* Кнопки прилипают к низу диалога: видны и с клавиатурой. */
+  .confirm-dialog-actions {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    justify-content: flex-end;
+    padding: 1.5rem 1rem 1rem;
+    background: #fff;
+  }
+  .confirm-dialog-buttons {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+  }
+
+  .toast-region {
+    position: fixed;
+    top: 80px;
+    right: 16px;
+    left: 16px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    pointer-events: none;
+  }
+  .toast-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .toast-stack:empty {
+    display: none;
+  }
+  .toast {
+    display: flex;
+    min-height: 3rem;
+    align-items: flex-start;
+    gap: 0.75rem;
+    border-radius: 12px;
+    padding: 0.75rem 1rem;
+    background-color: #0c231e;
+    color: #f3f6f4;
+    font-size: 0.875rem;
+    box-shadow: 0 6px 18px -10px rgba(10, 31, 26, 0.28);
+    pointer-events: auto;
+  }
+  .toast[data-tone='error'] {
+    background-color: #872e27;
+  }
+  .toast-close {
+    display: inline-flex;
+    min-height: 44px;
+    min-width: 44px;
+    margin: -0.625rem -0.75rem -0.625rem 0;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    color: #f3f6f4;
+  }
+  .toast-close:hover {
+    background-color: rgb(255 255 255 / 10%);
+  }
+}
+
+@media (min-width: 640px) {
+  .queue-tabs {
+    display: inline-grid;
+    width: auto;
+  }
+  .confirm-dialog {
+    margin: auto;
+  }
+  .confirm-dialog-body {
+    padding: 1.5rem 1.5rem 0;
+  }
+  .confirm-dialog-actions {
+    padding: 1.5rem;
+  }
+  .confirm-dialog-buttons {
+    display: inline-grid;
+    width: auto;
+    grid-template-columns: repeat(2, minmax(9rem, 1fr));
+  }
+  .archived-notice-action {
+    width: auto;
+  }
+}
+
+@media (min-width: 768px) {
+  .bulk-bar {
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin: 0.75rem 0 0;
+    border: 1px solid #dbe2de;
+    border-radius: 12px;
+    padding: 0.5rem 1rem;
+    box-shadow: 0 6px 18px -10px rgba(10, 31, 26, 0.28);
+  }
+  .bulk-bar-head {
+    flex: 1;
+  }
+  .bulk-bar-actions {
+    display: inline-grid;
+    margin-top: 0;
+  }
+  .bulk-bar[data-single='true'] .bulk-bar-actions {
+    grid-template-columns: minmax(9rem, auto);
+  }
+  .selection-banner {
+    justify-content: center;
+  }
+  .toast-region {
+    top: 96px;
+    right: 24px;
+    left: auto;
+    width: 24rem;
+  }
+}
+
+/* Наведение только у мыши: на телефоне подсветка «залипала» бы после тапа. */
+@media (hover: hover) and (pointer: fine) {
+  .data-row:hover {
+    background-color: #edf1ee;
+  }
+  .data-card:hover {
+    background-color: #edf1ee;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .confirm-dialog[open] {
+    animation: dialog-in 200ms var(--ease-spring);
+  }
+  .confirm-dialog[open]::backdrop {
+    animation: scrim-in 200ms ease-out;
+  }
+  .toast {
+    animation: toast-in 200ms var(--ease-spring);
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  @keyframes scrim-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
   }
 }

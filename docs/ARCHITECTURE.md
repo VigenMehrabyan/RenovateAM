@@ -113,10 +113,16 @@ export class RequestsModule {}
 |---|---|---|---|
 | `auth` | Регистрация, вход, JWT, верификация e-mail, восстановление пароля, роли | `users`, `verification_tokens`, `refresh_tokens`, `password_reset_tokens` | `notifications` |
 | `pricing` | Ставки, версионирование, движок расчёта, быстрые расчёты | `rate_versions`, `pricing_rates`, `quick_estimates` | — |
-| `requests` | Заявки, статусная машина, журнал, решения клиента, сметы, обсуждение | `requests`, `status_log`, `decisions`, `quotes`, `comments`, `comment_files` | `pricing`, `files`, `notifications`, `auth` |
+| `requests` | Заявки, статусная машина, журнал, решения клиента, сметы, обсуждение, архив и удаление заявок | `requests`, `status_log`, `decisions`, `quotes`, `comments`, `comment_files` | `pricing`, `files`, `notifications`, `auth`, `audit` |
 | `files` | Подписанные ссылки, метаданные файлов, валидация | `files` | `auth` (только гейт верификации) |
 | `notifications` | Отправка писем через Resend, шаблоны, локализация | — (в MVP без своей таблицы) | — |
-| `admin` | Очередь сметчика, загрузка смет, редактор ставок | — (собственных таблиц нет) | `requests`, `pricing`, `files`, `auth` |
+| `admin` | Очередь сметчика, загрузка смет, редактор ставок, разбор выбора массовых операций | нет (собственных таблиц нет) | `requests`, `pricing`, `files`, `auth` |
+| `chat` | Чат-бот, лиды, удаление лидов (docs/CHAT.md) | `chat_sessions`, `chat_messages`, `chat_deleted_model_calls` | `pricing`, `notifications`, `audit` |
+| `audit` | Журнал действий администратора: архив, возврат, удаление, ручной статус, удаление лидов | `admin_actions` | нет |
+
+`audit` листовой и отдельный от `admin` намеренно: писать в журнал должны `requests` и `chat`, а `admin` сам зависит от `requests`, журнал в нём дал бы цикл. Запись идёт **после** коммита действия (транзакций через модули нет); `record()` не бросает, сбой пишется в лог строкой `event=admin_audit_write_failed` со всеми полями записи.
+
+Права (`common/auth/permissions.ts`) модулем не являются: это таблица «роль, права», нужная guard-у и всем модулям, своих таблиц у неё нет (§6.3).
 
 `notifications` и `pricing` — листья графа зависимостей: они ни к кому не обращаются, поэтому выносятся в отдельный сервис первыми и без изменений вызывающего кода.
 
@@ -169,6 +175,10 @@ export interface FilesPublicService {
   putObject(key: string, body: Buffer, mime: string): Promise<void>;
   /** Подписанная ссылка на чтение произвольного ключа, TTL 15 минут. */
   createDownloadUrlForKey(key: string): Promise<{ url: string; expiresAt: string }>;
+  /** Ключи всех файлов заявки (подтверждённых и нет, включая вложения переписки): для удаления заявки. */
+  listStorageKeysByRequest(requestId: string): Promise<string[]>;
+  /** Удаление объектов по одному ключу, 8 потоков. Не бросает: ключи, которые не стёрлись, с текстом ошибки поставщика. */
+  deleteObjects(keys: string[]): Promise<{ failed: Array<{ key: string; error: string }> }>;
 }
 export interface FileMeta {
   id: string; requestId: string | null; kind: 'BTI' | 'DESIGN';
@@ -185,11 +195,20 @@ export interface FileMeta {
 ```ts
 // modules/requests/public/index.ts
 export interface RequestsPublicService {
-  getById(requestId: string): Promise<RequestView | null>;
-  /** Карточка вместе с журналом статусов — её же видит и клиент, и админка. */
-  getDetailById(requestId: string): Promise<RequestDetailView | null>;
+  /** Заявка для сотрудника; null, если нет или архивная без права requests.archive.view. */
+  getForStaff(requestId: string, actor: Actor): Promise<StaffRequestView | null>;
+  /** Карточка с журналом и лентой; те же правила видимости. */
+  getDetailForStaff(requestId: string, actor: Actor): Promise<StaffRequestDetailView | null>;
   /** Смена статуса из admin. Единственная точка перехода статусов. */
   transitionStatus(cmd: TransitionCommand): Promise<RequestView>;
+  /** Очередь: вкладка (archived), статус, пользователи (по телефону), страница. */
+  listForStaff(params: { filter: RequestsFilter; page: number; pageSize: number;
+    sortDirection: 'asc' | 'desc' }): Promise<{ items: StaffRequestView[]; total: number }>;
+  countTabs(): Promise<{ active: number; archived: number }>;
+  /** Архив, возврат, удаление: каждая заявка в своей транзакции, отчёт по каждой. */
+  bulk(action: 'ARCHIVE' | 'RESTORE' | 'DELETE', selection: RequestsSelection, actor: Actor): Promise<BulkReport>;
+  /** Состав выбора для диалога подтверждения. */
+  preview(selection: { ids: string[] } | { filter: RequestsFilter }): Promise<RequestsPreview>;
   /** Проверка владения — files и admin спрашивают «этот файл чей?». */
   isOwnedBy(requestId: string, userId: string): Promise<boolean>;
   /** Регистрация загруженной сметчиком сметы: файл кладёт admin, строку — requests. */
@@ -202,8 +221,21 @@ export interface RequestsPublicService {
 export interface TransitionCommand {
   requestId: string;
   to: RequestStatus;
-  actor: { id: string; role: UserRole };
+  actor: Actor; // { id, role, permissions }: режим перехода решают права (§8)
   comment?: string;
+}
+```
+
+```ts
+// modules/audit/public/index.ts
+export interface AuditPublicService {
+  /** После коммита действия. Не бросает: сбой уходит в лог event=admin_audit_write_failed. */
+  record(entry: AuditEntry): Promise<void>;
+}
+export interface AuditEntry {
+  actorId: string | null; actorRole: UserRole; action: AdminActionType;
+  targetType: 'REQUEST' | 'CHAT_SESSION'; targetId: string; targetNumber?: number | null;
+  operationId: string; operationSize: number; details?: Record<string, unknown>; // без контактов
 }
 ```
 
@@ -484,8 +516,14 @@ CREATE UNIQUE INDEX rate_versions_single_active
 | `needs_manual` | bool | снапшот маршрутизации |
 | `comment` | varchar(2000) | комментарий клиента / сметчика |
 | `created_at`, `updated_at` | timestamptz | |
+| `archived_at` | timestamptz? | признак архива; null = «активная» (миграция 0007) |
+| `archived_by_id` | uuid? | кто заархивировал, FK на users, set null; CHECK: не задан без `archived_at` |
 
-Индексы: `(status, created_at)` — **основной запрос очереди сметчика** (US-5: фильтр по статусу + сортировка по дате); `(user_id, created_at)` — окно антидубля; `(user_id, updated_at)` — список кабинета, отсортированный по дате последнего изменения.
+Индексы: `(status, created_at)` для **основного запроса очереди сметчика** (US-5: фильтр по статусу + сортировка по дате); `(user_id, created_at)` для окна антидубля; `(user_id, updated_at)` для списка кабинета, отсортированный по дате последнего изменения; `(archived_at, created_at)` для вкладок очереди «Активные» и «Архив».
+
+**Архив не статус.** Заявка в любом статусе может лежать в архиве; статус, смета, файлы, переписка, решение и журнал при этом не меняются. Клиент архив не видит: в его ответах полей архива нет, кабинет не меняется. Архивация и возврат пишутся сырым SQL, а не `prisma.request.update`: у модели `@updatedAt`, а сдвиг `updated_at` переставил бы строки в кабинете клиента. В `status_log` архив не пишется (его читает клиент), только в `admin_actions` (§4.12). Сотрудник без права `requests.archive.view` архивной заявки не видит совсем: 404 на карточке, статусе, смете и комментарии. Сообщение или решение **владельца** в архивной заявке возвращает её в «Активные» в той же транзакции; сообщение сотрудника архив не снимает.
+
+**Удаление навсегда** (`requests.bulk('DELETE')`): ключи файлов берутся у `files` по `files.storage_key` (не по префиксу: черновик до привязки лежит под `requests/<userId>/...`), затем транзакция `requests`: `SELECT ... FOR UPDATE`, ключи всех смет из `quotes.file_key`, снимок для журнала, `DELETE FROM requests`, каскад убирает `status_log`, `decisions`, `quotes`, `comments`, `comment_files`, `files`. Объекты хранилища стираются **после** коммита всех заявок: сбой хранилища не возвращает заявку, а даёт `filesNotDeleted` в отчёте и строку `event=request_storage_cleanup_failed request=<id> number=<n> failed=<k> keys=<...> error=<текст поставщика>`. Учётная запись, расчёты `quick_estimates`, черновики и другие заявки не затрагиваются; номер не переиспользуется (sequence). Окно гонки «файл привязан между чтением ключей и транзакцией» оставляет объект-сироту без строки лога; чистильщик сирот в бэклоге.
 
 `address` — адрес **объекта**. В первой версии заявка у клиента была одна, и адрес жил в профиле; с несколькими заявками он принадлежит объекту. `users.address` остаётся контактным адресом и из формы заявки больше не берётся — форма лишь подставляет его как значение по умолчанию.
 
@@ -509,15 +547,19 @@ SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0));
 
 ### 4.7 `status_log` (requests)
 
-`id`, `request_id` (FK, cascade), `from_status` (nullable — создание заявки), `to_status`, `actor_id` (FK → users, set null), `comment` varchar(2000), `created_at`. Индексы `(request_id, created_at)`, `(actor_id, created_at)`.
+`id`, `request_id` (FK, cascade), `from_status` (nullable: создание заявки), `to_status`, `actor_id` (FK на users, set null), `comment` varchar(2000), `is_manual` bool default false (миграция 0007), `created_at`. Индексы `(request_id, created_at)`, `(actor_id, created_at)`.
 
-Пишется в той же транзакции, что и смена `requests.status`. Запись только вставкой; update и delete запрещены на уровне кода (журнал append-only).
+Пишется в той же транзакции, что и смена `requests.status`. Запись только вставкой; update и delete запрещены на уровне кода (журнал append-only); уходит только каскадом вместе с заявкой.
+
+`is_manual = true`: переход сделан администратором вне графа (§8.3), то есть обычному сотруднику не разрешён. В ответе API это поле `manual`, рядом `actorName` (ФИО автора, только сотруднику; клиенту `null`).
 
 ### 4.8 `decisions` (requests)
 
-`id`, `request_id` (FK, cascade, **unique** — решение необратимо и единственно), `result` enum, `reason` enum?, `comment` varchar(2000)?, `created_at`. Индекс `(result, created_at)` — отчёт по причинам отказов.
+`id`, `request_id` (FK, cascade, **unique**: решение единственно), `result` enum, `reason` enum?, `comment` varchar(2000)?, `created_at`. Индекс `(result, created_at)` для отчёта по причинам отказов.
 
 Ограничения `reason` обязателен при `result = REJECTED` и `comment` обязателен при `reason = OTHER` проверяются в сервисе и дублируются CHECK-constraint в миграции:
+
+Решение снимается в одном случае: администратор выводит заявку из `ACCEPTED`/`REJECTED` (§8.3). Строка удаляется в той же транзакции, что смена статуса, её содержимое уходит в `admin_actions.details.decision`, клиент может решить заново. Ручное `ACCEPTED`/`REJECTED` администратора строку не создаёт: решение клиента не подделывается.
 
 ```sql
 ALTER TABLE decisions ADD CONSTRAINT decisions_reason_required
@@ -570,9 +612,15 @@ ALTER TABLE decisions ADD CONSTRAINT decisions_other_comment_required
 
 `author_role` дублирует `users.role` намеренно. Роль учётной записи меняется (сметчика перевели, сотрудник уволился и учётку отключили), а лента обязана и через год показывать, кто говорил как клиент, а кто как сметчик. При удалении учётной записи `author_id` обнуляется — остаются роль, текст и дата.
 
-**Лента append-only.** Ни `UPDATE`, ни `DELETE` по `comments` в коде нет, эндпоинтов правки и удаления не существует (проверяется тестом). Переписка о деньгах — документ: если клиент и компания разошлись в понимании, лента должна показывать, кто что сказал. Опечатка исправляется следующим сообщением.
+**Лента append-only.** Ни `UPDATE`, ни `DELETE` по `comments` в коде нет, эндпоинтов правки и удаления не существует (проверяется тестом). Переписка о деньгах это документ: если клиент и компания разошлись в понимании, лента должна показывать, кто что сказал. Опечатка исправляется следующим сообщением. Оговорка: каскадное удаление заявки целиком (§4.6) не есть правка ленты, отдельного сообщения удалить по-прежнему нельзя.
 
 Вложения не заводят второго пути загрузки: файл проходит ту же двухфазную схему модуля `files` (§7.1), привязывается к заявке и попадает в общий список её файлов с пометкой `source = DISCUSSION` — искать вложение по ленте клиент не должен.
+
+### 4.12 `admin_actions` (audit)
+
+Журнал действий администратора (миграция 0007): `id`, `actor_id` (FK на users, set null), `actor_role` (снимок), `action` enum `REQUEST_ARCHIVE` / `REQUEST_RESTORE` / `REQUEST_DELETE` / `REQUEST_STATUS_MANUAL` / `CHAT_LEAD_DELETE`, `target_type` enum `REQUEST` / `CHAT_SESSION`, `target_id` uuid **без FK** (строка переживает удаление объекта, ради этого журнал и заведён), `target_number`, `operation_id` (одна массовая операция), `operation_size` (размер выбора), `details` jsonb, `created_at`. Индексы `(created_at)`, `(target_type, target_id)`, `(actor_id, created_at)`, `(operation_id)`.
+
+Одна строка на каждую выполненную запись; пропущенные не пишутся. **Контактов клиента здесь нет:** в `details` только статусы, числа, коды и снятое решение клиента (`REQUEST_STATUS_MANUAL.details.decision`). Возврат из архива действием клиента пишется как `REQUEST_RESTORE` с `details.reason = CLIENT_MESSAGE | CLIENT_DECISION` и актором-клиентом. Просмотра в интерфейсе нет, чтение SQL-запросом (docs/OPERATIONS.md).
 
 ---
 
@@ -810,12 +858,16 @@ interface DownloadUrlResponse { url: string; expiresAt: string }  // TTL 15 ми
 
 ### 5.5 admin
 
+Права каждого эндпоинта и полный контракт архива, удаления и предпросмотра:
+`docs/requirements/2026-12-admin-archive-delete-plan.md` §3. Ниже основное.
+
 ```ts
-// GET /admin/requests — staff
+// GET /admin/requests: admin.access + requests.read_all
 interface AdminRequestsQuery {
   status?: RequestStatus; phone?: string;   // поиск дублей
+  archived?: 'true' | 'false';              // вкладка; нет параметра = 'false'. 'true' без requests.archive.view: 403
   page?: number; pageSize?: number;         // default 1 / 20
-  sort?: 'createdAt:asc' | 'createdAt:desc';
+  sort?: 'createdAt:asc' | 'createdAt:desc'; // при равной дате вторичный ключ number в ту же сторону
 }
 interface AdminRequestsResponse {
   items: Array<{
@@ -825,19 +877,26 @@ interface AdminRequestsResponse {
     estimateSummary: { amountMin: number; amountMax: number } | null;
     filesCount: number;
     duplicatePhoneCount: number;            // >1 → склейка карточек
+    archivedAt: string | null;
+    archivedBy: { id: string; fullName: string } | null;
   }>;
   total: number; page: number; pageSize: number;
+  counts: { active: number; archive: number | null }; // вкладки целиком; archive = null без права видеть архив
 }
 // 200 · 403 FORBIDDEN
 ```
 
 ```ts
-// GET /admin/requests/:id — staff → RequestResponse + client + statusLog[]
+// GET /admin/requests/:id: RequestResponse + client + statusLog[] (actorName, manual) + archivedAt + archivedBy
+// 404: заявки нет или она архивная, а у пользователя нет requests.archive.view
 
-// PATCH /admin/requests/:id/status — staff
-interface ChangeStatusDto { to: RequestStatus; comment?: string } // обязателен при NEEDS_INFO
+// PATCH /admin/requests/:id/status: requests.status.change; «любой статус» при requests.status.change_any (§8.3)
+interface ChangeStatusDto { to: RequestStatus; comment?: string }
 // 200 → RequestResponse
-// 409 INVALID_STATUS_TRANSITION · 409 QUOTE_REQUIRED (QUOTE_READY без сметы) · 422 COMMENT_REQUIRED
+// 404 NOT_FOUND; 403 FORBIDDEN (сметчик ставит ACCEPTED/REJECTED)
+// 409 INVALID_STATUS_TRANSITION (вне графа у сметчика; to = текущий; статус сменился параллельно)
+// 409 QUOTE_REQUIRED (QUOTE_READY без сметы, и у админа)
+// 422 COMMENT_REQUIRED (NEEDS_INFO; у админа ещё ACCEPTED/REJECTED и выход из них)
 
 // POST /admin/requests/:id/quote — staff, multipart/form-data
 // поля: file (PDF, ≤25 МБ), totalAmount (int, драмы)
@@ -861,6 +920,20 @@ interface UpdateRatesResponse { versionId: string; createdAt: string }
 // GET /admin/users — admin → список пользователей с ролями (пагинация)
 ```
 
+```ts
+// POST /admin/requests/bulk/{archive|restore|delete}: requests.archive / .restore / .delete
+// POST /admin/requests/bulk/preview: requests.archive.view, ничего не меняет
+type RequestsBulkBody =
+  | { ids: string[] }                                   // 1-100 UUID без повторов
+  | { filter: { archived: boolean; status?: RequestStatus; phone?: string };
+      expectedTotal: number };                          // у preview без expectedTotal
+// 200: BulkReport { action, done, skipped, failed, items: [{ id, number, result, code, filesNotDeleted }] }
+// 422 VALIDATION_FAILED (details: selection/ids/filter.*/expectedTotal с кодами)
+// 422 SELECTION_TOO_LARGE (больше 500 по фильтру; details с value); 409 SELECTION_CHANGED (число не равно expectedTotal)
+// Каждая заявка в своей транзакции; повтор безопасен: сделанное даёт SKIPPED.
+// Права проверяет guard до разбора тела: без права 403 при любом теле.
+```
+
 ### 5.6 Полный список реализованных эндпоинтов
 
 Базовый префикс — `/api/v1`. Таблица отражает фактическую реализацию: фронту
@@ -876,7 +949,7 @@ interface UpdateRatesResponse { versionId: string; createdAt: string }
 | `POST /auth/login` | public | access в теле, refresh в cookie |
 | `POST /auth/refresh` | cookie | Ротация пары токенов |
 | `POST /auth/logout` | public | Отзыв цепочки refresh, очистка cookie |
-| `GET /auth/me` | client | Профиль текущего пользователя |
+| `GET /auth/me` | client | Профиль текущего пользователя и `permissions` по роли из токена |
 | `GET /pricing/rates` | public | Активная версия ставок |
 | `POST /pricing/estimate` | public | Расчёт + сохранение для аналитики |
 | `POST /requests` | verified | Создать заявку |
@@ -890,14 +963,23 @@ interface UpdateRatesResponse { versionId: string; createdAt: string }
 | `GET /files/drafts` | client | Свои черновики до создания заявки |
 | `GET /files/:id/download-url` | client (свой) / staff | Ссылка на скачивание, 15 мин |
 | `DELETE /files/:id` | verified (владелец) | Удалить черновик до отправки |
-| `GET /admin/requests` | staff | Очередь: статус, телефон, страницы, сортировка |
-| `GET /admin/requests/:id` | staff | Карточка: заявка, клиент, файлы, смета, журнал |
-| `PATCH /admin/requests/:id/status` | staff | Смена статуса |
-| `POST /admin/requests/:id/quote` | staff | Загрузка PDF-сметы (multipart) |
-| `GET /admin/requests/:id/quote/download-url` | staff | Ссылка на смету |
-| `GET /admin/pricing/rates/versions` | admin | История версий ставок |
-| `PUT /admin/pricing/rates` | admin | Новая версия ставок |
-| `GET /admin/users` | admin | Список пользователей |
+| `GET /admin/requests` | `requests.read_all` | Очередь: вкладка, статус, телефон, страницы, сортировка |
+| `GET /admin/requests/:id` | `requests.read_all` | Карточка: заявка, клиент, файлы, смета, журнал, архив |
+| `PATCH /admin/requests/:id/status` | `requests.status.change` | Смена статуса (любой при `requests.status.change_any`) |
+| `POST /admin/requests/:id/quote` | `quotes.upload` | Загрузка PDF-сметы (multipart) |
+| `GET /admin/requests/:id/quote/download-url` | `quotes.download` | Ссылка на смету |
+| `POST /admin/requests/bulk/archive` | `requests.archive` | В архив |
+| `POST /admin/requests/bulk/restore` | `requests.restore` | Вернуть из архива |
+| `POST /admin/requests/bulk/delete` | `requests.delete` | Удалить навсегда |
+| `POST /admin/requests/bulk/preview` | `requests.archive.view` | Состав выбора для диалога |
+| `GET /admin/pricing/rates/versions` | `pricing.rates.read` | История версий ставок |
+| `PUT /admin/pricing/rates` | `pricing.rates.write` | Новая версия ставок |
+| `GET /admin/users` | `users.read` | Список пользователей |
+| `GET /admin/chat/sessions`, `GET /admin/chat/sessions/:id` | `chat.leads.read` | Лиды чата (docs/CHAT.md §5.2) |
+| `POST /admin/chat/sessions/:id/handled` | `chat.leads.handle` | Отметка «обработан» |
+| `POST /admin/chat/sessions/bulk/delete`, `.../bulk/preview` | `chat.leads.delete` | Удаление лидов и его предпросмотр |
+
+Все `/admin/*` дополнительно требуют `admin.access`. Какой роли какие права: §6.3.
 
 ---
 
@@ -921,17 +1003,22 @@ Access — в памяти: XSS не вытащит его из `localStorage`, 
 ### 6.3 Guard-ы
 
 ```ts
-@UseGuards(JwtAuthGuard)                       // валидный access
-@UseGuards(JwtAuthGuard, RolesGuard) @Roles('ADMIN')
-@UseGuards(JwtAuthGuard, EmailVerifiedGuard)   // 403 EMAIL_NOT_VERIFIED
-@UseGuards(JwtAuthGuard, RequestOwnerGuard)    // :id принадлежит req.user
+// глобально, по порядку: AppThrottlerGuard, JwtAuthGuard, PermissionsGuard
+@Public()                                      // без токена
+@RequirePermissions('admin.access')            // на классе: вход в админку
+@RequirePermissions('requests.delete')         // на методе: конкретное действие; класс и метод объединяются
+@UseGuards(EmailVerifiedGuard)                 // 403 EMAIL_NOT_VERIFIED
 ```
 
 `JwtAuthGuard` включён глобально; публичные эндпоинты помечаются декоратором `@Public()`. Дефолт — «закрыто»: забытый декоратор делает эндпоинт недоступным, а не открытым.
 
 `RequestOwnerGuard` спрашивает `RequestsPublicService.isOwnedBy()` — единственный способ проверить владение, границы модулей не нарушаются.
 
-Роли `ESTIMATOR` и `ADMIN` в MVP различаются только доступом к `/admin/pricing/*` и `/admin/users` (MVP §3: «разделение прав — после MVP»).
+**Права, а не роли.** Код спрашивает «есть ли у актора право X», а не «он ADMIN?». Перечень прав и таблица «роль, права» живут в одном файле `apps/api/src/common/auth/permissions.ts` (`PERMISSIONS`, `DEFAULT_ROLE_PERMISSIONS`, DI-токен `ROLE_PERMISSIONS` в глобальном `PermissionsModule`). `ADMIN` получает ссылку на весь перечень: новое право у супер-админа появляется само. `CLIENT` прав не имеет, доступ к своему держится на владении заявкой. `ESTIMATOR`: `admin.access`, `requests.read_all`, `requests.status.change`, `requests.comment`, `quotes.upload`, `quotes.download`, `chat.leads.read`, `chat.leads.handle`, `files.download_any`; архив, удаление, «любой статус», ставки и пользователи только у `ADMIN`.
+
+`JwtAuthGuard` вычисляет права по роли из access-токена на каждый запрос и кладёт их в `request.user.permissions`; в токен они не пишутся, поэтому правка таблицы не требует перевыпуска токенов, а смена роли пользователя вступает со следующим обновлением токена. Неизвестная роль получает пустой набор. `PermissionsGuard` проверяет `@RequirePermissions` (нет права: `403 FORBIDDEN`), сервисы проверяют права актора (`Actor = { id, role, permissions }`): чтение чужой заявки `requests.read_all`, комментарий в чужой `requests.comment`, смета `quotes.download`, файл `files.download_any`, режим смены статуса (§8.3), видимость архива `requests.archive.view`. `GET /auth/me` и `POST /auth/login` отдают `permissions`, сайт прячет кнопки по праву; скрытая кнопка не защита, сервер проверяет всегда.
+
+Новая роль (оценщик, account manager) добавляется строкой таблицы и значением `UserRole`, без правок контроллеров и сервисов (это проверяет тест с фиктивной ролью `TEST_ROLE`, `apps/api/test/permissions.test.ts`). Там же матрица «аноним, CLIENT, ESTIMATOR, ADMIN против каждого эндпоинта `/admin/*`», снятая до перехода на права.
 
 ### 6.4 Поток верификации e-mail
 
@@ -1077,7 +1164,9 @@ const TRANSITIONS: Readonly<Record<RequestStatus, readonly RequestStatus[]>> = {
 };
 ```
 
-Отдельно — правило актора: переходы в `ACCEPTED`/`REJECTED` доступны **только клиенту-владельцу** (это его решение, не сметчика), все остальные — только `ESTIMATOR`/`ADMIN`. Клиент не может «взять заявку в работу», сметчик не может принять смету за клиента.
+Отдельно правило актора: переходы в `ACCEPTED`/`REJECTED` доступны **только клиенту-владельцу** (это его решение, не сметчика), все остальные только сотруднику с правом `requests.status.change`. Клиент не может «взять заявку в работу», сметчик не может принять смету за клиента. Администратор с правом `requests.status.change_any` ходит вне графа (§8.3).
+
+**Защита от гонки.** Статус пишется `UPDATE ... WHERE id = $1 AND status = <прочитанный>`; ноль строк значит, что статус успел смениться (второй админ, решение клиента): `409 INVALID_STATUS_TRANSITION` (у решения клиента `409 DECISION_ALREADY_MADE`, если статус уже терминальный), ничего не записано, `from_status` в журнале всегда правдив.
 
 Обсуждение статусной машины не касается: сообщение можно написать в заявке любого статуса, кроме `REJECTED` (там лента только для чтения — `409 DISCUSSION_CLOSED`). Письмо уходит на **каждое** сообщение — требование заказчика; исключение одно: автору его собственного сообщения письма нет. Написал сотрудник — письмо клиенту, написал клиент — на общий ящик `MANAGER_EMAIL` (роли «менеджер» в системе нет, см. §11, вопрос 7).
 
@@ -1115,6 +1204,20 @@ stateDiagram-v2
     end note
 ```
 
+### 8.3 Ручная смена статуса администратором
+
+Режим `ADMIN_ANY` (`checkTransition`, актор с `requests.status.change_any`; решения заказчика 7а.4-7а.6):
+
+- любой статус из любого, кроме текущего (тот же статус: `409 INVALID_STATUS_TRANSITION`), всего 30 пар;
+- комментарий обязателен (`422 COMMENT_REQUIRED`) для `NEEDS_INFO`, `ACCEPTED`, `REJECTED` и для любого выхода из `ACCEPTED`/`REJECTED`: он виден клиенту в истории кабинета;
+- условия данных остаются: `QUOTE_READY` только с текущей сметой (`409 QUOTE_REQUIRED`);
+- ручное `ACCEPTED`/`REJECTED` не создаёт `decisions`; выход из них удаляет `decisions` в той же транзакции, текст решения уходит в `admin_actions.details.decision` (§4.12), клиент может решить заново;
+- письма как при обычном переходе: `NEEDS_INFO` и `QUOTE_READY` клиенту; ручные `ACCEPTED`/`REJECTED` писем не шлют, `DECISION_MADE` только из решения клиента;
+- переход, не разрешённый обычному сотруднику (`isManualTransition`: вне графа или в `ACCEPTED`/`REJECTED`), пишется в `status_log` с `is_manual = true` и строкой `REQUEST_STATUS_MANUAL` в `admin_actions`;
+- `REJECTED` закрывает обсуждение для всех, включая админа, выход из него открывает; признак архива смена статуса не трогает.
+
+Режимы `STAFF` и `CLIENT_OWNER` не изменились, `status-machine.test.ts` проходит без правок.
+
 ---
 
 ## 9. Обработка ошибок
@@ -1126,7 +1229,7 @@ interface ApiError {
   error: {
     code: string;        // машинный код, стабильный, SCREAMING_SNAKE_CASE
     message: string;     // человекочитаемо, английский, для логов и разработчика
-    details?: Array<{ field: string; code: string }>; // ошибки валидации по полям
+    details?: Array<{ field: string; code: string; value?: number }>; // по полям; value только у SELECTION_CHANGED и SELECTION_TOO_LARGE
     requestId: string;   // сквозной идентификатор запроса
   };
 }
@@ -1151,11 +1254,11 @@ interface ApiError {
 | 401 | `INVALID_CREDENTIALS`, `ACCESS_TOKEN_EXPIRED`, `REFRESH_INVALID` |
 | 403 | `FORBIDDEN`, `EMAIL_NOT_VERIFIED` |
 | 404 | `NOT_FOUND` |
-| 409 | `EMAIL_ALREADY_REGISTERED`, `DECISION_ALREADY_MADE`, `INVALID_STATUS_TRANSITION`, `QUOTE_REQUIRED`, `TOKEN_ALREADY_USED`, `FILE_LIMIT_REACHED`, `UPLOAD_NOT_FOUND`, `DISCUSSION_CLOSED` |
+| 409 | `EMAIL_ALREADY_REGISTERED`, `DECISION_ALREADY_MADE`, `INVALID_STATUS_TRANSITION`, `QUOTE_REQUIRED`, `TOKEN_ALREADY_USED`, `FILE_LIMIT_REACHED`, `UPLOAD_NOT_FOUND`, `DISCUSSION_CLOSED`, `SELECTION_CHANGED` |
 | 410 | `TOKEN_EXPIRED`, `ESTIMATE_EXPIRED` |
 | 413 | `FILE_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
-| 422 | `VALIDATION_FAILED`, `AREA_OUT_OF_RANGE`, `COMMENT_REQUIRED` |
+| 422 | `VALIDATION_FAILED`, `AREA_OUT_OF_RANGE`, `COMMENT_REQUIRED`, `SELECTION_TOO_LARGE` |
 | 429 | `RATE_LIMITED`, `RESEND_TOO_SOON` (+ `Retry-After`), `REQUEST_LIMIT_REACHED` |
 | 500 | `INTERNAL_ERROR` — деталей наружу не отдаём, в лог пишем стек |
 

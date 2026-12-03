@@ -60,6 +60,32 @@ export const REJECTION_REASONS: readonly RejectionReason[] = [
   'OTHER',
 ];
 
+/**
+ * Права пользователя (план 2026-12-admin-archive-delete, контракт §3.1).
+ * Сайт показывает и прячет элементы по праву, а не по роли: роли завтра
+ * станет больше, а проверки переписывать не придётся. Скрытая кнопка не
+ * защита, сервер проверяет право всегда.
+ */
+export type Permission =
+  | 'admin.access'
+  | 'requests.read_all'
+  | 'requests.status.change'
+  | 'requests.status.change_any'
+  | 'requests.comment'
+  | 'quotes.upload'
+  | 'quotes.download'
+  | 'requests.archive.view'
+  | 'requests.archive'
+  | 'requests.restore'
+  | 'requests.delete'
+  | 'chat.leads.read'
+  | 'chat.leads.handle'
+  | 'chat.leads.delete'
+  | 'pricing.rates.read'
+  | 'pricing.rates.write'
+  | 'users.read'
+  | 'files.download_any';
+
 export interface AuthUser {
   id: string;
   fullName: string;
@@ -67,6 +93,12 @@ export interface AuthUser {
   role: UserRole;
   locale: string;
   emailVerified: boolean;
+  /**
+   * Права по роли из access-токена, вычислены сервером (`/auth/me`,
+   * `/auth/login`). Необязательно в типе: ответ сервера прошлой версии поля
+   * не несёт, и тогда у пользователя нет ни одного права.
+   */
+  permissions?: readonly Permission[];
 }
 
 export interface MeResponse extends AuthUser {
@@ -150,8 +182,11 @@ export interface StatusLogEntry {
   id: string;
   fromStatus: RequestStatus | null;
   toStatus: RequestStatus;
-  /** Имя автора перехода приходит не всегда: клиенту сотрудников не показывают. */
+  actorId?: string | null;
+  /** ФИО автора перехода. Клиенту всегда `null`: сотрудников ему не показывают. */
   actorName?: string | null;
+  /** Переход сделан администратором вне обычного графа. */
+  manual?: boolean;
   comment: string | null;
   createdAt: string;
 }
@@ -179,6 +214,9 @@ export interface RequestResponse {
   /** Лента обсуждения. Приходит в карточке заявки — и клиенту, и сотруднику. */
   comments?: CommentView[];
   client?: AdminClient;
+  /** Только в ответе админки: когда и кем заявка отправлена в архив. */
+  archivedAt?: string | null;
+  archivedBy?: { id: string; fullName: string } | null;
 }
 
 export interface AdminClient {
@@ -199,13 +237,84 @@ export interface AdminQueueItem {
   estimateSummary: { amountMin: number; amountMax: number } | null;
   filesCount: number;
   duplicatePhoneCount: number;
+  archivedAt: string | null;
+  archivedBy: { id: string; fullName: string } | null;
 }
 
 export interface AdminQueueResponse {
   items: AdminQueueItem[];
+  /** По вкладке и всем фильтрам. */
   total: number;
   page: number;
   pageSize: number;
+  /**
+   * Размер вкладок целиком, без фильтров статуса и телефона. `archive`
+   * равен `null`, если у пользователя нет права видеть архив.
+   */
+  counts: { active: number; archive: number | null };
+}
+
+/* ------------------------- массовые операции (§3.3) ------------------------- */
+
+/** Не больше 100 идентификаторов в одном вызове (как максимальный `pageSize`). */
+export const BULK_MAX_IDS = 100;
+/** Не больше 500 записей в режиме «все по фильтру». */
+export const BULK_MAX_BY_FILTER = 500;
+/** Больше стольких записей или режим «все по фильтру»: подтверждение вводом числа. */
+export const TYPED_CONFIRM_THRESHOLD = 5;
+
+/** Статусы, которые клиент ещё ждёт: их архивация требует отдельного подтверждения. */
+export const OPEN_STATUSES: readonly RequestStatus[] = [
+  'NEW',
+  'IN_PROGRESS',
+  'NEEDS_INFO',
+  'QUOTE_READY',
+];
+
+export interface RequestsBulkFilter {
+  /** Вкладка, обязательна. */
+  archived: boolean;
+  status?: RequestStatus;
+  phone?: string;
+}
+
+export type RequestsBulkBody =
+  { ids: string[] } | { filter: RequestsBulkFilter; expectedTotal: number };
+
+export type RequestsPreviewBody = { ids: string[] } | { filter: RequestsBulkFilter };
+
+export interface RequestsPreview {
+  total: number;
+  byStatus: Record<RequestStatus, number>;
+  /** Заявки со сметой или решением клиента: первые 10 по убыванию номера. */
+  flagged: Array<{
+    id: string;
+    number: number;
+    status: RequestStatus;
+    hasQuote: boolean;
+    hasDecision: boolean;
+  }>;
+  flaggedTotal: number;
+}
+
+export type BulkItemCode = 'ALREADY_ARCHIVED' | 'NOT_ARCHIVED' | 'NOT_FOUND' | 'INTERNAL_ERROR';
+
+export interface BulkReportItem {
+  id: string;
+  /** Номер заявки; `null` у лидов чата и у не найденных. */
+  number: number | null;
+  result: 'DONE' | 'SKIPPED' | 'FAILED';
+  code: BulkItemCode | null;
+  /** Только удаление заявок: объекты хранилища, которые не стёрлись. */
+  filesNotDeleted: number;
+}
+
+export interface BulkReport {
+  action: 'ARCHIVE' | 'RESTORE' | 'DELETE';
+  done: number;
+  skipped: number;
+  failed: number;
+  items: BulkReportItem[];
 }
 
 export interface RateVersion {

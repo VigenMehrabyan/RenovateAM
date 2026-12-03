@@ -2,13 +2,16 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
+import { PermissionsModule } from '@common/auth/permissions.module';
 import { AllExceptionsFilter } from '@common/errors/all-exceptions.filter';
 import { AppThrottlerGuard } from '@common/guards/app-throttler.guard';
 import { JwtAuthGuard } from '@common/guards/jwt-auth.guard';
+import { PermissionsGuard } from '@common/guards/permissions.guard';
 import { THROTTLER_GROUPS } from '@common/guards/throttler-groups';
 import { PrismaModule } from '@common/prisma/prisma.module';
 import { AppConfigModule } from './config/config.module';
 import { AdminModule } from '@modules/admin/admin.module';
+import { AuditModule } from '@modules/audit/audit.module';
 import { AuthModule } from '@modules/auth/auth.module';
 import { ChatModule } from '@modules/chat/chat.module';
 import { FilesModule } from '@modules/files/files.module';
@@ -22,6 +25,9 @@ import { RequestsModule } from '@modules/requests/requests.module';
  * JwtAuthGuard включён глобально: дефолт — «закрыто», публичные эндпоинты
  * помечаются @Public(). Забытый декоратор делает эндпоинт недоступным,
  * а не открытым.
+ *
+ * PermissionsGuard идёт следом: проверяет @RequirePermissions по правам,
+ * которые JwtAuthGuard вычислил из роли токена (docs/ARCHITECTURE.md §6.3).
  */
 @Module({
   imports: [
@@ -32,7 +38,9 @@ import { RequestsModule } from '@modules/requests/requests.module';
     ThrottlerModule.forRoot(THROTTLER_GROUPS),
     JwtModule.register({}),
     PrismaModule,
+    PermissionsModule,
     NotificationsModule,
+    AuditModule,
     PricingModule,
     AuthModule,
     FilesModule,
@@ -44,6 +52,7 @@ import { RequestsModule } from '@modules/requests/requests.module';
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_GUARD, useClass: AppThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
+    { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
 })
 export class AppModule {}

@@ -2,6 +2,7 @@
 import type { ApiLocale } from '@/i18n';
 import type {
   AdminQueueResponse,
+  BulkReport,
   CommentView,
   DecisionResult,
   DownloadUrlResponse,
@@ -14,6 +15,9 @@ import type {
   RejectionReason,
   RequestResponse,
   RequestStatus,
+  RequestsBulkBody,
+  RequestsPreview,
+  RequestsPreviewBody,
   UploadUrlResponse,
 } from './api-types';
 import { apiRequest, setAccessToken } from './http';
@@ -207,6 +211,8 @@ export const filesApi = {
 export interface AdminQueueQuery {
   status?: RequestStatus;
   phone?: string;
+  /** Вкладка. Без параметра сервер отдаёт активные (контракт §3.2). */
+  archived?: boolean;
   page?: number;
   pageSize?: number;
   sort?: 'createdAt:asc' | 'createdAt:desc';
@@ -222,8 +228,31 @@ function toQueryString(query: Record<string, string | number | undefined>): stri
 }
 
 export const adminApi = {
-  queue: (query: AdminQueueQuery) =>
-    apiRequest<AdminQueueResponse>(`/admin/requests${toQueryString({ ...query })}`),
+  queue: ({ archived, ...query }: AdminQueueQuery) =>
+    apiRequest<AdminQueueResponse>(
+      `/admin/requests${toQueryString({
+        ...query,
+        archived: archived === undefined ? undefined : String(archived),
+      })}`,
+    ),
+
+  /*
+   * Массовые операции (контракт §3.3). Отдельных эндпоинтов «одна заявка» нет:
+   * карточка шлёт `{ ids: [id] }` и читает единственную строку отчёта.
+   * Повтор безопасен: уже сделанное сервер отмечает как пропущенное.
+   */
+  bulkArchive: (body: RequestsBulkBody) =>
+    apiRequest<BulkReport>('/admin/requests/bulk/archive', { method: 'POST', body }),
+
+  bulkRestore: (body: RequestsBulkBody) =>
+    apiRequest<BulkReport>('/admin/requests/bulk/restore', { method: 'POST', body }),
+
+  bulkDelete: (body: RequestsBulkBody) =>
+    apiRequest<BulkReport>('/admin/requests/bulk/delete', { method: 'POST', body }),
+
+  /** Состав выбора для диалога подтверждения. Ничего не меняет. */
+  bulkPreview: (body: RequestsPreviewBody) =>
+    apiRequest<RequestsPreview>('/admin/requests/bulk/preview', { method: 'POST', body }),
 
   request: (id: string) => apiRequest<RequestResponse>(`/admin/requests/${id}`),
 

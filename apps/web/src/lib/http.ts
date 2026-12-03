@@ -13,6 +13,8 @@
 export interface ApiErrorDetail {
   field: string;
   code: string;
+  /** Число к ошибке: новое M у `SELECTION_CHANGED`, M и предел у `SELECTION_TOO_LARGE`. */
+  value?: number;
 }
 
 /** Ошибка API в формате `{ error: { code, message, details?, requestId } }`. */

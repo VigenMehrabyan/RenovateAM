@@ -10,19 +10,17 @@ import {
   Put,
   Query,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
-import { Roles } from '@common/decorators/roles.decorator';
+import { RequirePermissions } from '@common/decorators/require-permissions.decorator';
 import { AppException } from '@common/errors/app.exception';
 import { ErrorCode } from '@common/errors/error-codes';
-import { RolesGuard } from '@common/guards/roles.guard';
-import type { AuthUser } from '@common/types/auth-user';
-import { UserRole } from '@db/enums';
+import { toActor, type AuthUser } from '@common/types/auth-user';
 import { UpdateRatesDto } from './dto/update-rates.dto';
 import { AdminService } from './admin.service';
+import { BulkSelectionDto, parseRequestsSelection } from './dto/bulk-selection.dto';
 import { ChangeStatusDto } from './dto/change-status.dto';
 import { QueueQueryDto } from './dto/queue-query.dto';
 import { UploadQuoteDto } from './dto/upload-quote.dto';
@@ -37,18 +35,21 @@ interface UploadedQuoteFile {
 /**
  * Админка: очередь сметчика, сметы, редактор ставок.
  *
- * ESTIMATOR и ADMIN отличаются только доступом к ставкам и списку
- * пользователей (MVP §3: разделение прав — после MVP).
+ * Каждый эндпоинт закрыт правами, а не списком ролей (docs/ARCHITECTURE.md
+ * §6.3): на классе вход в админку, на методе конкретное действие. Какой роли
+ * какие права, решает таблица в @common/auth/permissions.
  */
-@UseGuards(RolesGuard)
-@Roles(UserRole.ESTIMATOR, UserRole.ADMIN)
+@RequirePermissions('admin.access')
 @Controller('admin')
 export class AdminController {
   constructor(private readonly admin: AdminService) {}
 
+  @RequirePermissions('requests.read_all')
   @Get('requests')
-  async queue(@Query() query: QueueQueryDto) {
+  async queue(@Query() query: QueueQueryDto, @CurrentUser() user: AuthUser) {
     return this.admin.listQueue({
+      archived: query.archived === 'true',
+      actor: toActor(user),
       ...(query.status ? { status: query.status } : {}),
       ...(query.phone ? { phone: query.phone } : {}),
       page: query.page ?? 1,
@@ -57,11 +58,47 @@ export class AdminController {
     });
   }
 
+  @RequirePermissions('requests.read_all')
   @Get('requests/:id')
-  async card(@Param('id', ParseUUIDPipe) id: string) {
-    return this.admin.getRequestCard(id);
+  async card(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
+    return this.admin.getRequestCard(id, toActor(user));
   }
 
+  // --- массовые операции (план §3.3) ---------------------------------------
+  //
+  // Отдельных эндпоинтов для одной заявки нет: карточка шлёт { ids: [id] }.
+  // Права проверяет guard до разбора тела: без права ответ 403 при любом теле.
+
+  @RequirePermissions('requests.archive')
+  @Post('requests/bulk/archive')
+  @HttpCode(200)
+  async bulkArchive(@Body() dto: BulkSelectionDto, @CurrentUser() user: AuthUser) {
+    return this.admin.bulk('ARCHIVE', parseRequestsSelection(dto, 'ARCHIVE'), toActor(user));
+  }
+
+  @RequirePermissions('requests.restore')
+  @Post('requests/bulk/restore')
+  @HttpCode(200)
+  async bulkRestore(@Body() dto: BulkSelectionDto, @CurrentUser() user: AuthUser) {
+    return this.admin.bulk('RESTORE', parseRequestsSelection(dto, 'RESTORE'), toActor(user));
+  }
+
+  @RequirePermissions('requests.delete')
+  @Post('requests/bulk/delete')
+  @HttpCode(200)
+  async bulkDelete(@Body() dto: BulkSelectionDto, @CurrentUser() user: AuthUser) {
+    return this.admin.bulk('DELETE', parseRequestsSelection(dto, 'DELETE'), toActor(user));
+  }
+
+  /** Состав выбора для диалога подтверждения. Ничего не меняет. */
+  @RequirePermissions('requests.archive.view')
+  @Post('requests/bulk/preview')
+  @HttpCode(200)
+  async bulkPreview(@Body() dto: BulkSelectionDto, @CurrentUser() user: AuthUser) {
+    return this.admin.preview(parseRequestsSelection(dto, 'PREVIEW'), toActor(user));
+  }
+
+  @RequirePermissions('requests.status.change')
   @Patch('requests/:id/status')
   @HttpCode(200)
   async changeStatus(
@@ -72,11 +109,12 @@ export class AdminController {
     return this.admin.changeStatus({
       requestId: id,
       to: dto.to,
-      actor: { id: user.id, role: user.role },
+      actor: toActor(user),
       ...(dto.comment !== undefined ? { comment: dto.comment } : {}),
     });
   }
 
+  @RequirePermissions('quotes.upload')
   @Post('requests/:id/quote')
   @HttpCode(201)
   @UseInterceptors(FileInterceptor('file'))
@@ -93,30 +131,31 @@ export class AdminController {
     }
     return this.admin.uploadQuote({
       requestId: id,
-      actor: { id: user.id, role: user.role },
+      actor: toActor(user),
       totalAmount: dto.totalAmount,
       file,
     });
   }
 
+  @RequirePermissions('quotes.download')
   @Get('requests/:id/quote/download-url')
   async quoteDownloadUrl(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.admin.getQuoteDownloadUrl(id, { id: user.id, role: user.role });
+    return this.admin.getQuoteDownloadUrl(id, toActor(user));
   }
 
-  @Roles(UserRole.ADMIN)
+  @RequirePermissions('pricing.rates.read')
   @Get('pricing/rates/versions')
   async rateVersions() {
     return this.admin.listRateVersions();
   }
 
-  @Roles(UserRole.ADMIN)
+  @RequirePermissions('users.read')
   @Get('users')
   async users(@Query() query: QueueQueryDto) {
     return this.admin.listUsers(query.page ?? 1, query.pageSize ?? 20);
   }
 
-  @Roles(UserRole.ADMIN)
+  @RequirePermissions('pricing.rates.write')
   @Put('pricing/rates')
   @HttpCode(201)
   async updateRates(@Body() dto: UpdateRatesDto, @CurrentUser() user: AuthUser) {

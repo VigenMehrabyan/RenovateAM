@@ -12,6 +12,15 @@ export class QueueQueryDto {
   @Matches(/^\+374\d{8}$/, { message: 'phone must match +374XXXXXXXX' })
   phone?: string;
 
+  /**
+   * Вкладка: `true` архив, `false` или нет параметра активные (К-П2.3:
+   * ни один существующий вызов не начинает видеть архив). Строкой: так
+   * параметр приходит в адресе.
+   */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  archived?: 'true' | 'false';
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

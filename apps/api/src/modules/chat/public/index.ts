@@ -1,3 +1,5 @@
+import type { BulkReport } from '@common/bulk/bulk';
+import type { Actor } from '@common/types/auth-user';
 import type { ChatAnswerSource, ChatRole, Locale } from '@db/enums';
 // Собственный словарь модуля; относительный путь «../knowledge/types»
 // запрещён линтером (кросс-модульные относительные импорты).
@@ -88,6 +90,19 @@ export interface ChatConversation extends ChatLeadRow {
   messages: ChatMessageView[];
 }
 
+/** Состав выбора лидов для диалога удаления. Ничего не меняет. */
+export interface ChatLeadsPreview {
+  total: number;
+  /** Не обработано. */
+  unhandled: number;
+  /** Просили позвать человека и не обработано: потерять их хуже всего. */
+  handoffUnhandled: number;
+}
+
+/** Выбор лидов: идентификаторы либо все лиды списка по фильтру «обработан». */
+export type ChatLeadsSelection =
+  { ids: string[] } | { filter: { handled?: boolean }; expectedTotal: number };
+
 /** Кто смотрит разговор в админке — для отметки «обработан». */
 export interface ChatStaffActor {
   id: string;
@@ -116,4 +131,12 @@ export interface ChatPublicService {
   listLeads(query: { handled?: boolean; page: number; perPage: number }): Promise<ChatLeadList>;
   getConversation(sessionId: string): Promise<ChatConversation>;
   markHandled(sessionId: string, actor: ChatStaffActor): Promise<ChatLeadRow>;
+  /**
+   * Удаление лидов вместе с перепиской. Каждый в своей транзакции, отчёт по
+   * каждому; обращения к модели остаются в дневном лимите.
+   */
+  deleteLeads(selection: ChatLeadsSelection, actor: Actor): Promise<BulkReport>;
+  previewLeads(
+    selection: { ids: string[] } | { filter: { handled?: boolean } },
+  ): Promise<ChatLeadsPreview>;
 }

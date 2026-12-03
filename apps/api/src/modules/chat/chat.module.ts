@@ -1,5 +1,6 @@
 import { Logger, Module } from '@nestjs/common';
 import { CONFIG, type AppConfig } from '@config';
+import { AuditModule } from '@modules/audit/audit.module';
 import { PricingModule } from '@modules/pricing/pricing.module';
 import { ChatAdminController } from './chat-admin.controller';
 import { ChatController } from './chat.controller';
@@ -13,7 +14,7 @@ import { CHAT_PUBLIC_SERVICE } from './public';
 /**
  * Чат-бот на сайте (docs/CHAT.md).
  *
- * Владеет таблицами chat_sessions и chat_messages. Наружу торчит только
+ * Владеет таблицами chat_sessions, chat_messages и chat_deleted_model_calls. Наружу торчит только
  * публичный сервис под токеном CHAT_PUBLIC_SERVICE; репозиторий, движок
  * поиска, база знаний и всё, что связано с языковой моделью, приватны.
  *
@@ -22,8 +23,9 @@ import { CHAT_PUBLIC_SERVICE } from './public';
  * в остальных модулях.
  */
 @Module({
-  // Ставки калькулятора — через публичный сервис модуля pricing (§8.6).
-  imports: [PricingModule],
+  // Ставки калькулятора — через публичный сервис модуля pricing (§8.6);
+  // журнал удаления лидов — через публичный сервис модуля audit.
+  imports: [PricingModule, AuditModule],
   controllers: [ChatController, ChatAdminController],
   providers: [
     ChatService,

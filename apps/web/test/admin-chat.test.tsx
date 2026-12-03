@@ -73,7 +73,7 @@ describe('админка: список лидов из чата', () => {
     renderWithProviders(<App />, { route: '/admin/chat', user: STAFF });
 
     expect(
-      await screen.findByText('Лидов по этим условиям нет.', undefined, { timeout: 3000 }),
+      await screen.findByText('Лидов пока нет.', undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
 });
@@ -227,5 +227,151 @@ describe('админка: источник ответа бота', () => {
     } finally {
       globalThis.fetch = underlying;
     }
+  });
+});
+
+/* --------------------- клик по строке и удаление лидов (2026-12) --------------------- */
+
+const ADMIN = makeUser({ role: 'ADMIN' });
+
+async function seedNamed(name: string, handoff = false): Promise<string> {
+  const created = (await (
+    await mock.server.fetch('/api/v1/chat/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ locale: 'RU' }),
+    })
+  ).json()) as { sessionId: string };
+  await mock.server.fetch(`/api/v1/chat/sessions/${created.sessionId}/contacts`, {
+    method: 'POST',
+    body: JSON.stringify({ name, email: `${created.sessionId}@example.am`, phone: '099099457' }),
+  });
+  if (handoff) {
+    await mock.server.fetch(`/api/v1/chat/sessions/${created.sessionId}/handoff`, {
+      method: 'POST',
+    });
+  }
+  return created.sessionId;
+}
+
+describe('лиды: клик по всей строке', () => {
+  it('клик по телефону и по дате открывает разговор, по чекбоксу нет', async () => {
+    await seedLead();
+    renderWithProviders(<App />, { route: '/admin/chat', user: ADMIN });
+    const row = (await screen.findByRole('link', { name: 'Ани' })).closest('tr') as HTMLElement;
+
+    await userEvent.click(within(row).getByRole('checkbox'));
+    expect(screen.queryByRole('heading', { name: 'Разговор из чата' })).toBeNull();
+    expect(row).toHaveAttribute('data-selected', 'true');
+
+    await userEvent.click(within(row).getByText('+37499099457'));
+    expect(
+      await screen.findByRole('heading', { name: 'Разговор из чата' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('сметчик: строка кликается, но чекбоксов и удаления нет', async () => {
+    const id = await seedLead();
+    renderWithProviders(<App />, { route: '/admin/chat', user: STAFF });
+    const row = (await screen.findByRole('link', { name: 'Ани' })).closest('tr') as HTMLElement;
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
+    const cells = row.querySelectorAll('td');
+    await userEvent.click(cells[cells.length - 2] as HTMLElement);
+    expect(
+      await screen.findByRole('heading', { name: 'Разговор из чата' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Удалить разговор' })).toBeNull();
+    expect(id).toBeTruthy();
+  });
+});
+
+describe('лиды: удаление', () => {
+  it('диалог показывает необработанных и просивших человека, удаляет выбранные', async () => {
+    await seedNamed('Ани', true);
+    await seedNamed('Арам');
+    renderWithProviders(<App />, { route: '/admin/chat', user: ADMIN });
+    await screen.findByRole('link', { name: 'Ани' });
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать все на этой странице' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Удалить 2 лида навсегда?' }),
+    ).toBeInTheDocument();
+    expect(
+      await within(dialog).findByText('Просили человека и не обработаны: 1'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText('Не обработано: 2')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('textbox')).toBeNull();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Удалить навсегда' }));
+    expect(await screen.findByText('Удалено: 2.')).toBeInTheDocument();
+    expect(await screen.findByText('Лидов пока нет.')).toBeInTheDocument();
+    const call = mock.server.calls.find((item) => item.path === '/admin/chat/sessions/bulk/delete');
+    expect((call?.body as { ids: string[] }).ids).toHaveLength(2);
+  });
+
+  it('«все по фильтру» уходит фильтром и числом и требует ввода числа', async () => {
+    for (let index = 0; index < 21; index += 1) await seedNamed(`Лид ${index}`);
+    renderWithProviders(<App />, { route: '/admin/chat', user: ADMIN });
+    await screen.findByText('Всего лидов: 21', undefined, { timeout: 3000 });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать все на этой странице' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Выбрать все 21 по фильтрам' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const field = await within(dialog).findByLabelText(
+      'Чтобы подтвердить, введите число удаляемых лидов: 21',
+    );
+    await userEvent.type(field, '21');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Удалить навсегда' }));
+    expect(await screen.findByText('Удалено: 21.')).toBeInTheDocument();
+    const call = mock.server.calls.find((item) => item.path === '/admin/chat/sessions/bulk/delete');
+    expect(call?.body).toEqual({ filter: {}, expectedTotal: 21 });
+  });
+
+  it('«все по фильтру» требует ввода числа, даже если лидов осталось 3', async () => {
+    const ids: string[] = [];
+    for (let index = 0; index < 21; index += 1) ids.push(await seedNamed(`Лид ${index}`));
+    renderWithProviders(<App />, { route: '/admin/chat', user: ADMIN });
+    await screen.findByText('Всего лидов: 21', undefined, { timeout: 3000 });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Выбрать все на этой странице' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Выбрать все 21 по фильтрам' }));
+    await mock.server.fetch('/api/v1/admin/chat/sessions/bulk/delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids: ids.slice(3) }),
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Удалить' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      await within(dialog).findByLabelText('Чтобы подтвердить, введите число удаляемых лидов: 3'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Удалить навсегда' })).toBeDisabled();
+  });
+
+  it('удаление со страницы разговора ведёт в список, ссылка на удалённый: «не найден»', async () => {
+    const id = await seedNamed('Ани', true);
+    const view = renderWithProviders(<App />, { route: `/admin/chat/${id}`, user: ADMIN });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Удалить разговор' }, { timeout: 3000 }),
+    );
+    const dialog = await screen.findByRole('alertdialog');
+    expect(
+      within(dialog).getByRole('heading', { name: 'Удалить этот разговор навсегда?' }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Посетитель просил человека, лид не обработан.'),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Удалить навсегда' }));
+    expect(await screen.findByRole('heading', { name: 'Лиды из чата' })).toBeInTheDocument();
+    expect(await screen.findByText('Разговор удалён')).toBeInTheDocument();
+    view.unmount();
+
+    renderWithProviders(<App />, { route: `/admin/chat/${id}`, user: ADMIN });
+    expect(
+      await screen.findByRole('heading', { name: 'Разговор не найден' }, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'К списку лидов' })).toHaveAttribute(
+      'href',
+      '/admin/chat',
+    );
   });
 });

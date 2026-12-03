@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { EmailVerifiedGuard } from '@common/guards/email-verified.guard';
-import type { AuthUser } from '@common/types/auth-user';
+import { toActor, type AuthUser } from '@common/types/auth-user';
 import { UploadUrlDto } from './dto/upload-url.dto';
 import { FilesService } from './files.service';
 
@@ -52,7 +52,7 @@ export class FilesController {
 
   @Get(':id/download-url')
   async downloadUrl(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.files.createDownloadUrl(id, { id: user.id, role: user.role });
+    return this.files.createDownloadUrl(id, toActor(user));
   }
 
   @UseGuards(EmailVerifiedGuard)

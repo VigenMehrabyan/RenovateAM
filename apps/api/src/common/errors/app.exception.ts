@@ -1,5 +1,5 @@
 import { HttpException } from '@nestjs/common';
-import type { ErrorCodeValue } from './error-codes';
+import type { ApiErrorDetail, ErrorCodeValue } from './error-codes';
 
 /**
  * Доменное исключение с машинным кодом. Единственный способ вернуть ошибку
@@ -7,7 +7,7 @@ import type { ErrorCodeValue } from './error-codes';
  */
 export class AppException extends HttpException {
   readonly code: ErrorCodeValue;
-  readonly details: Array<{ field: string; code: string }> | undefined;
+  readonly details: ApiErrorDetail[] | undefined;
   readonly headers: Record<string, string> | undefined;
 
   constructor(
@@ -15,7 +15,7 @@ export class AppException extends HttpException {
     code: ErrorCodeValue,
     message: string,
     options?: {
-      details?: Array<{ field: string; code: string }>;
+      details?: ApiErrorDetail[];
       headers?: Record<string, string>;
     },
   ) {

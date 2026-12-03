@@ -11,6 +11,8 @@ import type { StorageProvider, StoredObject } from './storage.provider';
 @Injectable()
 export class MemoryStorage implements StorageProvider {
   private readonly objects = new Map<string, { body: Buffer; contentType: string }>();
+  /** Ключи, удаление которых тест заставил упасть, с текстом ошибки. */
+  private readonly failingDeletes = new Map<string, string>();
 
   async createUploadUrl(params: {
     key: string;
@@ -46,8 +48,20 @@ export class MemoryStorage implements StorageProvider {
   }
 
   async delete(key: string): Promise<void> {
+    const failure = this.failingDeletes.get(key);
+    if (failure !== undefined) return Promise.reject(new Error(failure));
     this.objects.delete(key);
     return Promise.resolve();
+  }
+
+  /** Есть ли объект (только для тестов). */
+  has(key: string): boolean {
+    return this.objects.has(key);
+  }
+
+  /** Заставляет удаление ключа упасть с текстом, как упал бы R2 (только для тестов). */
+  failDeleteOf(key: string, message: string): void {
+    this.failingDeletes.set(key, message);
   }
 
   /** Имитация загрузки браузером по подписанной ссылке (только для тестов). */
@@ -57,5 +71,6 @@ export class MemoryStorage implements StorageProvider {
 
   clear(): void {
     this.objects.clear();
+    this.failingDeletes.clear();
   }
 }

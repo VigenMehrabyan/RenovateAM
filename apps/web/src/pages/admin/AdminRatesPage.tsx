@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Alert, Button, Field, Page, Section, Spinner, TextInput } from '@/components/ui';
 import { RATES_QUERY_KEY, useRates } from '@/features/pricing/use-rates';
 import type { RateSet } from '@renovateam/pricing-core';
-import { useAuth } from '@/features/auth/auth-context';
+import { can, useAuth } from '@/features/auth/auth-context';
 import { adminApi } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { useErrorMessage } from '@/lib/use-error-message';
@@ -88,7 +88,7 @@ function RatesEditor({ rates }: { rates: RateSet }): JSX.Element {
     queryKey: ['admin', 'rate-versions'],
     queryFn: () => adminApi.rateVersions(),
     // Историю версий видит только админ (MVP §3) — и только пока он в сессии.
-    enabled: user?.role === 'ADMIN',
+    enabled: can(user, 'pricing.rates.read'),
   });
 
   const [values, setValues] = useState<Record<string, string>>(() => ({

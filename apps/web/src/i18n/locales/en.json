@@ -400,7 +400,6 @@
       "sortOldest": "Oldest first",
       "apply": "Apply",
       "reset": "Reset",
-      "empty": "No requests match these filters.",
       "columns": {
         "number": "No.",
         "status": "Status",
@@ -408,11 +407,25 @@
         "phone": "Phone",
         "estimate": "Auto estimate",
         "files": "Files",
-        "createdAt": "Created"
+        "createdAt": "Created",
+        "archivedAt": "Archived"
       },
       "duplicates": "Duplicates by phone: {{count}}",
       "total": "Requests in total: {{count}}",
-      "page": "Page {{page}}"
+      "page": "Page {{page}}",
+      "tabs": {
+        "label": "Requests",
+        "active": "Active",
+        "archive": "Archive"
+      },
+      "openRow": "Open request No. {{number}}",
+      "archivedSince": "Archived on {{date}}, {{name}}",
+      "archivedSinceNoName": "Archived on {{date}}",
+      "filesCount": "Files: {{count}}",
+      "emptyActive": "No active requests.",
+      "emptyActiveHint": "New requests will appear here.",
+      "emptyArchive": "The archive is empty.",
+      "emptyArchiveHint": "Archived requests appear here."
     },
     "request": {
       "title": "Request No. {{number}}",
@@ -422,7 +435,6 @@
       "logTitle": "Status log",
       "statusTitle": "Change status",
       "statusTarget": "New status",
-      "statusComment": "Comment",
       "statusCommentRequired": "A comment is required for the \"needs info\" status",
       "statusSubmit": "Change status",
       "noTransitions": "Terminal status, no transitions available.",
@@ -437,7 +449,31 @@
       "back": "Back to queue",
       "clientAddress": "Contact address",
       "quoteRequiredHint": "The \"Quote ready\" status is unavailable: upload the quote PDF above first.",
-      "quoteMissing": "no quote yet"
+      "quoteMissing": "no quote yet",
+      "archivedTitle": "This request is archived",
+      "archivedMeta": "Archived on {{date}}, {{name}}",
+      "archivedMetaNoName": "Archived on {{date}}",
+      "archivedNote": "The client does not see this. If the client writes, the request returns to active automatically.",
+      "restore": "Restore from archive",
+      "actionsTitle": "Request actions",
+      "deleteHint": "The request, files, quotes and messages will be deleted with no way to restore them.",
+      "statusCommentClient": "Comment for the client",
+      "statusCommentClientHint": "The client will see it in the request history. Do not put internal notes here.",
+      "required": "required",
+      "commentRequiredForStatus": "A comment is required for this status.",
+      "note": {
+        "needsInfoEmail": "The client will get an email with this comment.",
+        "quoteReadyEmail": "The client will get an email: the quote is ready.",
+        "onBehalf": "You are setting the status for the client. State the reason, for example: the client confirmed by phone. No emails are sent.",
+        "discussionCloses": "The discussion will close for everyone.",
+        "discussionReopens": "The discussion will reopen.",
+        "decisionCleared": "The client decision will be cleared, its text stays in the log. The client can decide again once the request is back in Quote ready."
+      },
+      "log": {
+        "manual": "manually"
+      },
+      "notFoundTitle": "Request not found",
+      "notFoundBody": "It may have been deleted, or the link is wrong."
     },
     "rates": {
       "title": "Rates and coefficients",
@@ -468,7 +504,6 @@
       "filterOpen": "Not handled",
       "filterDone": "Handled",
       "total": "Leads in total: {{count}}",
-      "empty": "No leads match these filters.",
       "openRow": "Open the conversation",
       "handoffFlag": "Asked for a human",
       "handledFlag": "Handled",
@@ -501,8 +536,99 @@
           "MODEL_FAILED": "AI rejected, answer from the knowledge base"
         },
         "marked": "The lead is marked as handled",
-        "markHandled": "Handled"
+        "markHandled": "Handled",
+        "delete": "Delete conversation",
+        "deleteHint": "Messages and contacts will be deleted with no way to restore them.",
+        "notFoundTitle": "Conversation not found",
+        "notFoundBody": "It may have been deleted."
+      },
+      "openRowDated": "Open conversation from {{date}}",
+      "selectRow": "Select conversation from {{date}}",
+      "emptyAll": "No leads yet.",
+      "emptyAllHint": "Conversations where a visitor left contacts or asked for a person will appear here.",
+      "resetFilter": "Reset filter"
+    },
+    "list": {
+      "emptyFiltered": "Nothing matches the filters.",
+      "resetFilters": "Reset filters"
+    },
+    "selection": {
+      "selectRow": "Select request No. {{number}}",
+      "selectPage": "Select all on this page",
+      "count": "Selected: {{count}}",
+      "countAll": "Selected by filters: {{count}}",
+      "clear": "Clear selection",
+      "pageSelected": "All {{count}} on this page are selected.",
+      "selectAllMatching": "Select all {{total}} matching filters",
+      "allMatchingSelected": "All requests matching the current filters are selected: {{total}}.",
+      "allLeadsSelected": "All leads matching the current filter are selected: {{total}}.",
+      "selectPageOnly": "Select this page only",
+      "overLimit": "{{total}} match the filters, up to {{limit}} at a time: narrow the filters."
+    },
+    "bulk": {
+      "toolbar": "Actions for selected",
+      "archive": "Archive",
+      "restore": "Restore",
+      "delete": "Delete forever",
+      "deleteLeads": "Delete",
+      "failedMark": "Failed",
+      "sending": "Sending...",
+      "requestLabel": "No. {{number}}",
+      "retryFailed": "Retry failed",
+      "result": {
+        "archived": "Archived: {{count}}.",
+        "restored": "Restored: {{count}}.",
+        "deleted": "Deleted: {{count}}.",
+        "skipped": "Skipped: {{count}}.",
+        "failed": "Failed: {{count}}.",
+        "failedItem": "{{label}}: {{reason}}",
+        "more": "and {{count}} more",
+        "storage": "Files of {{label}} were not removed from storage: {{count}}."
+      },
+      "skipped": {
+        "ALREADY_ARCHIVED": "Already archived: {{labels}}.",
+        "NOT_ARCHIVED": "Already active: {{labels}}.",
+        "NOT_FOUND": "Already deleted: {{labels}}.",
+        "INTERNAL_ERROR": "Skipped: {{labels}}."
+      },
+      "reason": {
+        "ALREADY_ARCHIVED": "already archived.",
+        "NOT_ARCHIVED": "already active.",
+        "NOT_FOUND": "already deleted or not found.",
+        "INTERNAL_ERROR": "server failure, try again."
       }
+    },
+    "confirm": {
+      "deleteOneTitle": "Delete request No. {{number}} forever?",
+      "deleteWarning": "This cannot be undone: files, quotes and messages will be deleted too.",
+      "withQuoteOrDecision": "With a quote or client decision: {{count}}",
+      "hasQuote": "The request has a quote.",
+      "hasDecision": "The request has a client decision.",
+      "byStatus": "By status",
+      "typeCount": "To confirm, type the number of requests to delete: {{count}}",
+      "typeCountLeads": "To confirm, type the number of leads to delete: {{count}}",
+      "typeHint": "Type {{count}} to enable the button.",
+      "typeMismatch": "The number does not match.",
+      "deleting": "Deleting...",
+      "selectionChanged": "While you were confirming, the filters now match {{total}} instead of {{expected}}. Check and confirm again.",
+      "archiveTitle": "Archive requests: {{count}}?",
+      "archiveOneTitle": "Archive request No. {{number}}?",
+      "archiveOpen": "Not closed among them: {{count}}. The client will still see them in the account, no emails are sent.",
+      "archiveOpenAll": "The client will still see the requests in the account, no emails are sent.",
+      "leadOneTitle": "Delete this conversation forever?",
+      "leadsWarning": "This cannot be undone: messages and contacts will be deleted.",
+      "leadsUnhandled": "Not handled: {{count}}",
+      "leadsHandoffUnhandled": "Asked for a person, not handled: {{count}}",
+      "leadOneUnhandled": "The lead is not handled.",
+      "leadOneHandoff": "The visitor asked for a person, the lead is not handled.",
+      "deleteTitle_one": "Delete {{count}} request forever?",
+      "deleteTitle_few": "Delete {{count}} requests forever?",
+      "deleteTitle_many": "Delete {{count}} requests forever?",
+      "deleteTitle_other": "Delete {{count}} requests forever?",
+      "leadsTitle_one": "Delete {{count}} lead forever?",
+      "leadsTitle_few": "Delete {{count}} leads forever?",
+      "leadsTitle_many": "Delete {{count}} leads forever?",
+      "leadsTitle_other": "Delete {{count}} leads forever?"
     }
   },
   "errors": {
@@ -540,7 +666,9 @@
     "QUOTE_REQUIRED": "A quote cannot be marked ready before it exists. Upload the quote PDF first, then change the status.",
     "CHAT_SESSION_NOT_FOUND": "The conversation was not found or has already closed. Start a new one, I am here.",
     "CHAT_CONTACTS_REQUIRED": "To call a specialist, please leave your contact details.",
-    "CHAT_SESSION_EXHAUSTED": "This conversation has too many messages. Leave a request or call us, we will answer by voice."
+    "CHAT_SESSION_EXHAUSTED": "This conversation has too many messages. Leave a request or call us, we will answer by voice.",
+    "SELECTION_CHANGED": "The selection has changed. Check and confirm again.",
+    "SELECTION_TOO_LARGE": "Too many selected: up to 500 at a time. Narrow the filters."
   },
   "notFound": {
     "title": "Page not found",
@@ -625,5 +753,13 @@
       "adminChat": "Visitor chat",
       "notFound": "Page not found"
     }
+  },
+  "toast": {
+    "close": "Close notification",
+    "undo": "Undo",
+    "requestArchived": "Request No. {{number}} archived",
+    "requestDeleted": "Request No. {{number}} deleted",
+    "requestRestored": "Request No. {{number}} restored",
+    "leadDeleted": "Conversation deleted"
   }
 }

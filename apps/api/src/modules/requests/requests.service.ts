@@ -1,9 +1,22 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { CONFIG, type AppConfig } from '@config';
+import { hasPermission } from '@common/auth/permissions';
+import {
+  assertSelectionMatches,
+  buildReport,
+  BULK_MAX_BY_FILTER,
+  type BulkAction,
+  type BulkReport,
+  type BulkReportItem,
+} from '@common/bulk/bulk';
 import { AppException } from '@common/errors/app.exception';
 import { ErrorCode } from '@common/errors/error-codes';
+import { isForeignKeyViolation, isUniqueViolation } from '@common/prisma/prisma-errors';
+import type { Actor } from '@common/types/auth-user';
 import { DecisionResult, Locale, RejectionReason, RequestStatus, UserRole } from '@db/enums';
-import type { Comment, Quote } from '@db';
+import type { Comment, Decision, Quote } from '@db';
+import { AUDIT_PUBLIC_SERVICE, type AuditPublicService } from '@modules/audit/public';
 import { AUTH_PUBLIC_SERVICE, type AuthPublicService } from '@modules/auth/public';
 import {
   FILES_PUBLIC_SERVICE,
@@ -18,12 +31,19 @@ import { PRICING_PUBLIC_SERVICE, type PricingPublicService } from '@modules/pric
 import type { CreateCommentDto } from './dto/create-comment.dto';
 import type { CreateRequestDto } from './dto/create-request.dto';
 import type { DecisionDto } from './dto/decision.dto';
-import { RequestsRepository, type RequestWithDecision } from './requests.repository';
+import {
+  RequestsRepository,
+  scopeWhere,
+  type ArchiveOutcome,
+  type DeletedRequestSnapshot,
+  type RequestWithDecision,
+} from './requests.repository';
 import {
   CLIENT_ATTENTION_STATUSES,
   checkTransition,
-  isStaffRole,
+  isManualTransition,
   TERMINAL_STATUSES,
+  type TransitionActor,
 } from './status-machine';
 import type {
   CommentView,
@@ -31,8 +51,13 @@ import type {
   RequestFileView,
   RequestQuoteView,
   RequestQuoteWithKey,
+  RequestsFilter,
+  RequestsPreview,
   RequestsPublicService,
+  RequestsSelection,
   RequestView,
+  StaffRequestDetailView,
+  StaffRequestView,
   StatusLogView,
   TransitionCommand,
 } from './public';
@@ -51,6 +76,15 @@ export const MAX_REQUESTS_PER_WINDOW = 3;
 /** Длина окна антидубля — один час. */
 export const REQUEST_WINDOW_MS = 60 * 60 * 1000;
 
+/** Сколько заявок со сметой или решением перечисляет предпросмотр. */
+export const PREVIEW_FLAGGED_LIMIT = 10;
+
+/** Что нужно знать о заявке, чтобы решить, видит ли её актор. */
+interface Visibility {
+  userId: string;
+  archivedAt: Date | null;
+}
+
 @Injectable()
 export class RequestsService implements RequestsPublicService {
   private readonly logger = new Logger(RequestsService.name);
@@ -62,6 +96,7 @@ export class RequestsService implements RequestsPublicService {
     @Inject(AUTH_PUBLIC_SERVICE) private readonly auth: AuthPublicService,
     @Inject(NOTIFICATIONS_PUBLIC_SERVICE)
     private readonly notifications: NotificationsPublicService,
+    @Inject(AUDIT_PUBLIC_SERVICE) private readonly audit: AuditPublicService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -129,34 +164,45 @@ export class RequestsService implements RequestsPublicService {
 
   // --- чтение --------------------------------------------------------------
 
-  async getById(requestId: string): Promise<RequestView | null> {
+  async getForStaff(requestId: string, actor: Actor): Promise<StaffRequestView | null> {
     const request = await this.repository.findById(requestId);
-    return request ? this.toView(request) : null;
+    if (!request || !this.isVisible(request, actor)) return null;
+    return { ...(await this.toView(request)), ...archiveFields(request) };
   }
 
-  async getDetailById(requestId: string): Promise<RequestDetailView | null> {
+  async getDetailForStaff(requestId: string, actor: Actor): Promise<StaffRequestDetailView | null> {
     const request = await this.repository.findById(requestId);
-    if (!request) return null;
-    return this.toDetailView(request);
+    if (!request || !this.isVisible(request, actor)) return null;
+    return {
+      ...(await this.toDetailView(request, { withActorNames: true })),
+      ...archiveFields(request),
+    };
   }
 
-  /** Чтение с проверкой доступа: свои заявки — клиенту, любые — сотруднику. */
-  async getForActor(
-    requestId: string,
-    actor: { id: string; role: UserRole },
-  ): Promise<RequestDetailView> {
+  /**
+   * Чтение с проверкой доступа: свои заявки — владельцу, любые — с правом
+   * requests.read_all. Архивная заявка без права requests.archive.view для
+   * сотрудника не существует (404), владелец видит свою как раньше.
+   */
+  async getForActor(requestId: string, actor: Actor): Promise<RequestDetailView> {
     const request = await this.repository.findById(requestId);
-    if (!request) throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
-    if (!isStaffRole(actor.role) && request.userId !== actor.id) {
+    if (!request) throw notFound();
+    if (!this.canRead(request, actor)) {
       throw new AppException(403, ErrorCode.FORBIDDEN, 'Request belongs to another user');
     }
-    return this.toDetailView(request);
+    if (!this.isVisible(request, actor)) throw notFound();
+    return this.toDetailView(request, {
+      withActorNames: hasPermission(actor, 'requests.read_all'),
+    });
   }
 
   /**
    * Список заявок клиента. Сначала те, где ход за клиентом (смета готова,
    * нужны данные), дальше — по дате последнего изменения: кабинет открывают,
    * чтобы увидеть, что требуется сделать.
+   *
+   * Архивные заявки здесь есть и выглядят как раньше: архив это уборка
+   * очереди сотрудника, клиент его не видит (решение заказчика 7а.2).
    */
   async listOwn(userId: string): Promise<RequestView[]> {
     const requests = await this.repository.listByUser(userId);
@@ -173,29 +219,53 @@ export class RequestsService implements RequestsPublicService {
   }
 
   async listForStaff(params: {
-    status?: RequestStatus;
-    userIds?: string[];
+    filter: RequestsFilter;
     page: number;
     pageSize: number;
     sortDirection: 'asc' | 'desc';
-  }): Promise<{ items: RequestView[]; total: number }> {
+  }): Promise<{ items: StaffRequestView[]; total: number }> {
     const { items, total } = await this.repository.list({
-      ...(params.status ? { status: params.status } : {}),
-      ...(params.userIds ? { userIds: params.userIds } : {}),
+      scope: params.filter,
       skip: (params.page - 1) * params.pageSize,
       take: params.pageSize,
       sortDirection: params.sortDirection,
     });
-    return { items: await this.toViews(items), total };
+    const views = await this.toViews(items);
+    return {
+      items: views.map((view, index) => ({ ...view, ...archiveFields(items[index]!) })),
+      total,
+    };
   }
 
-  async getStatusLog(requestId: string): Promise<StatusLogView[]> {
+  async countTabs(): Promise<{ active: number; archived: number }> {
+    return this.repository.countTabs();
+  }
+
+  /**
+   * Журнал смены статусов. ФИО автора только сотруднику: клиенту автор
+   * перехода не показывается (К-П3.8).
+   */
+  private async getStatusLog(
+    requestId: string,
+    options: { withActorNames: boolean },
+  ): Promise<StatusLogView[]> {
     const entries = await this.repository.listStatusLog(requestId);
+    const names = new Map<string, string>();
+    if (options.withActorNames) {
+      const actorIds = [
+        ...new Set(entries.map((entry) => entry.actorId).filter((id): id is string => !!id)),
+      ];
+      for (const user of await this.auth.getUsersByIds(actorIds)) {
+        names.set(user.id, user.fullName);
+      }
+    }
     return entries.map((entry) => ({
       id: entry.id,
       fromStatus: entry.fromStatus,
       toStatus: entry.toStatus,
       actorId: entry.actorId,
+      actorName: entry.actorId ? (names.get(entry.actorId) ?? null) : null,
+      manual: entry.isManual,
       comment: entry.comment,
       createdAt: entry.createdAt.toISOString(),
     }));
@@ -214,16 +284,14 @@ export class RequestsService implements RequestsPublicService {
    * Правки и удаления нет: переписка о деньгах — документ. Опечатка
    * исправляется следующим сообщением.
    */
-  async addComment(
-    requestId: string,
-    actor: { id: string; role: UserRole },
-    dto: CreateCommentDto,
-  ): Promise<CommentView> {
+  async addComment(requestId: string, actor: Actor, dto: CreateCommentDto): Promise<CommentView> {
     const request = await this.repository.findById(requestId);
-    if (!request) throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
-    if (!isStaffRole(actor.role) && request.userId !== actor.id) {
+    if (!request) throw notFound();
+    const isOwner = request.userId === actor.id;
+    if (!isOwner && !hasPermission(actor, 'requests.comment')) {
       throw new AppException(403, ErrorCode.FORBIDDEN, 'Request belongs to another user');
     }
+    if (!this.isVisible(request, actor)) throw notFound();
     // Лента отклонённой заявки остаётся читаемой, но дописывать в неё нечего:
     // решение необратимо, обсуждать больше нечего.
     if (request.status === RequestStatus.REJECTED) {
@@ -246,15 +314,27 @@ export class RequestsService implements RequestsPublicService {
     // сообщение говорит, обязан уже лежать в заявке, а не появиться позже.
     const attachedIds = await this.attachCommentFiles(fileIds, request.id, actor.id);
 
-    const comment = await this.repository.createComment({
-      requestId: request.id,
-      authorId: actor.id,
-      // Роль пишется в саму запись: учётную запись могут отключить или
-      // перевести, а лента обязана остаться читаемой.
-      authorRole: actor.role,
-      text,
-      fileIds: attachedIds,
-    });
+    let created: { comment: Comment; restored: boolean };
+    try {
+      created = await this.repository.createComment({
+        requestId: request.id,
+        authorId: actor.id,
+        // Роль пишется в саму запись: учётную запись могут отключить или
+        // перевести, а лента обязана остаться читаемой.
+        authorRole: actor.role,
+        text,
+        fileIds: attachedIds,
+        // Пишет владелец: архивная заявка возвращается в «Активные» (К-П2.21).
+        // Сотрудник, пишущий в архивную, архив не снимает (К-П2.9).
+        restoreFromArchive: isOwner,
+      });
+    } catch (error) {
+      // Заявку удалили между проверкой и записью: её больше нет, а не сбой.
+      if (isForeignKeyViolation(error)) throw notFound();
+      throw error;
+    }
+    const { comment, restored } = created;
+    if (restored) await this.recordClientRestore(request, actor, 'CLIENT_MESSAGE');
 
     const author = await this.auth.getUserById(actor.id);
     await this.notifyComment(request, comment, author?.email ?? null);
@@ -303,7 +383,8 @@ export class RequestsService implements RequestsPublicService {
     comment: Comment,
     authorEmail: string | null,
   ): Promise<void> {
-    const byStaff = isStaffRole(comment.authorRole);
+    // Сторона переписки, а не право: писал не клиент, значит, отвечала компания.
+    const byStaff = comment.authorRole !== UserRole.CLIENT;
     const owner = await this.auth.getUserById(request.userId);
     const to = byStaff ? (owner?.email ?? null) : this.config.mail.managerEmail || null;
     if (!to) {
@@ -369,12 +450,19 @@ export class RequestsService implements RequestsPublicService {
     fileKey: string;
     totalAmount: number;
   }): Promise<RequestQuoteView> {
-    const quote = await this.repository.createQuote({
-      requestId: params.requestId,
-      authorId: params.authorId,
-      fileKey: params.fileKey,
-      totalAmount: params.totalAmount,
-    });
+    let quote: Quote;
+    try {
+      quote = await this.repository.createQuote({
+        requestId: params.requestId,
+        authorId: params.authorId,
+        fileKey: params.fileKey,
+        totalAmount: params.totalAmount,
+      });
+    } catch (error) {
+      // Заявку удалили, пока смета летела в хранилище.
+      if (isForeignKeyViolation(error)) throw notFound();
+      throw error;
+    }
     return toQuoteView(quote);
   }
 
@@ -392,13 +480,14 @@ export class RequestsService implements RequestsPublicService {
    */
   async getQuoteDownloadUrl(
     requestId: string,
-    actor: { id: string; role: UserRole },
+    actor: Actor,
   ): Promise<{ url: string; expiresAt: string }> {
     const request = await this.repository.findById(requestId);
-    if (!request) throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
-    if (!isStaffRole(actor.role) && request.userId !== actor.id) {
+    if (!request) throw notFound();
+    if (request.userId !== actor.id && !hasPermission(actor, 'quotes.download')) {
       throw new AppException(403, ErrorCode.FORBIDDEN, 'Request belongs to another user');
     }
+    if (!this.isVisible(request, actor)) throw notFound();
     const quote = await this.repository.findCurrentQuote(requestId);
     if (!quote) throw new AppException(404, ErrorCode.NOT_FOUND, 'Quote not found');
     return this.files.createDownloadUrlForKey(quote.fileKey);
@@ -409,30 +498,34 @@ export class RequestsService implements RequestsPublicService {
   /**
    * Единственная точка смены статуса. Смена статуса и запись в журнал
    * идут одной транзакцией, уведомление уходит ПОСЛЕ её коммита.
+   *
+   * Режим определяется правами актора: requests.status.change_any даёт
+   * любой статус из любого (ADMIN_ANY), requests.status.change ходит по
+   * графу (STAFF), без прав остаётся только клиент-владелец.
    */
   async transitionStatus(command: TransitionCommand): Promise<RequestView> {
     const request = await this.repository.findById(command.requestId);
-    if (!request) throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
+    if (!request) throw notFound();
 
-    const actorKind = isStaffRole(command.actor.role)
-      ? ('STAFF' as const)
-      : ('CLIENT_OWNER' as const);
+    const actorKind = transitionActorOf(command.actor);
     if (actorKind === 'CLIENT_OWNER' && request.userId !== command.actor.id) {
       throw new AppException(403, ErrorCode.FORBIDDEN, 'Request belongs to another user');
     }
+    if (!this.isVisible(request, command.actor)) throw notFound();
 
+    const comment = command.comment?.trim() ? command.comment : null;
     const check = checkTransition({
       from: request.status,
       to: command.to,
       actor: actorKind,
-      comment: command.comment ?? null,
+      comment,
     });
     if (!check.allowed) {
       if (check.reason === 'COMMENT_REQUIRED') {
         throw new AppException(
           422,
           ErrorCode.COMMENT_REQUIRED,
-          'Comment is required for NEEDS_INFO',
+          `Comment is required for ${request.status} -> ${command.to}`,
         );
       }
       if (check.reason === 'WRONG_ACTOR') {
@@ -442,15 +535,12 @@ export class RequestsService implements RequestsPublicService {
           'This transition is not allowed for the actor',
         );
       }
-      throw new AppException(
-        409,
-        ErrorCode.INVALID_STATUS_TRANSITION,
-        `Transition ${request.status} → ${command.to} is not allowed`,
-      );
+      throw invalidTransition(request.status, command.to);
     }
 
     // Смету нельзя объявить готовой, пока её нет. Таблицей quotes владеет этот
     // же модуль, поэтому инвариант проверяется здесь, а не со слов вызывающего.
+    // Условие данных, а не граф: действует и для администратора (7а.5).
     //
     // Код отдельный: переход IN_PROGRESS → QUOTE_READY разрешён матрицей, не
     // выполнено только условие. Под кодом INVALID_STATUS_TRANSITION сметчик
@@ -463,42 +553,66 @@ export class RequestsService implements RequestsPublicService {
       }
     }
 
-    const updated = await this.repository.transition({
+    const manual = actorKind === 'ADMIN_ANY' && isManualTransition(request.status, command.to);
+    const result = await this.repository.transition({
       requestId: request.id,
       from: request.status,
       to: command.to,
       actorId: command.actor.id,
-      comment: command.comment ?? null,
+      comment,
+      manual,
+      // Выход из ACCEPTED/REJECTED снимает решение клиента: иначе кабинет
+      // показывает «вы приняли» при другом статусе, и решить заново нельзя.
+      dropDecision: TERMINAL_STATUSES.includes(request.status),
     });
+    if (!result) {
+      // Статус успел смениться параллельно, либо заявку удалили.
+      if (!(await this.repository.findById(request.id))) throw notFound();
+      throw invalidTransition(request.status, command.to);
+    }
 
-    await this.notifyTransition(updated, command.to, command.comment ?? null);
+    await this.notifyTransition(result.request, command.to, comment);
     this.logger.log(
-      `event=request_status_changed request=${request.id} from=${request.status} to=${command.to} actor=${command.actor.role}`,
+      `event=request_status_changed request=${request.id} from=${request.status} to=${command.to} actor=${command.actor.role} manual=${manual}`,
     );
-    return this.toView(updated);
+    if (manual) {
+      await this.audit.record({
+        actorId: command.actor.id,
+        actorRole: command.actor.role,
+        action: 'REQUEST_STATUS_MANUAL',
+        targetType: 'REQUEST',
+        targetId: request.id,
+        targetNumber: request.number,
+        operationId: randomUUID(),
+        operationSize: 1,
+        details: {
+          from: request.status,
+          to: command.to,
+          comment,
+          // Текст снятого решения клиента остаётся здесь, а не в журнале
+          // статусов: тот видит клиент (решение 7а.4, план Р-5).
+          ...(result.removedDecision ? { decision: decisionSnapshot(result.removedDecision) } : {}),
+        },
+      });
+    }
+    return this.toView(result.request);
   }
 
-  /** Решение клиента по смете (US-6). Необратимо и единственно. */
+  /** Решение клиента по смете (US-6). */
   async decide(requestId: string, userId: string, dto: DecisionDto): Promise<RequestView> {
     const request = await this.repository.findById(requestId);
-    if (!request) throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
+    if (!request) throw notFound();
     if (request.userId !== userId) {
       throw new AppException(403, ErrorCode.FORBIDDEN, 'Request belongs to another user');
     }
     if (request.decision || TERMINAL_STATUSES.includes(request.status)) {
-      throw new AppException(409, ErrorCode.DECISION_ALREADY_MADE, 'Decision is already made');
+      throw decisionAlreadyMade();
     }
 
     const target =
       dto.result === DecisionResult.ACCEPTED ? RequestStatus.ACCEPTED : RequestStatus.REJECTED;
     const check = checkTransition({ from: request.status, to: target, actor: 'CLIENT_OWNER' });
-    if (!check.allowed) {
-      throw new AppException(
-        409,
-        ErrorCode.INVALID_STATUS_TRANSITION,
-        `Transition ${request.status} → ${target} is not allowed`,
-      );
-    }
+    if (!check.allowed) throw invalidTransition(request.status, target);
 
     if (dto.result === DecisionResult.REJECTED) {
       if (!dto.reason) {
@@ -513,24 +627,249 @@ export class RequestsService implements RequestsPublicService {
       }
     }
 
-    const updated = await this.repository.createDecision({
-      requestId: request.id,
-      from: request.status,
-      to: target,
-      actorId: userId,
-      data: {
+    let result: Awaited<ReturnType<RequestsRepository['createDecision']>>;
+    try {
+      result = await this.repository.createDecision({
         requestId: request.id,
-        result: dto.result,
-        reason: dto.result === DecisionResult.REJECTED ? (dto.reason ?? null) : null,
-        comment: dto.comment ?? null,
-      },
-    });
+        from: request.status,
+        to: target,
+        actorId: userId,
+        data: {
+          requestId: request.id,
+          result: dto.result,
+          reason: dto.result === DecisionResult.REJECTED ? (dto.reason ?? null) : null,
+          comment: dto.comment ?? null,
+        },
+      });
+    } catch (error) {
+      // Два решения одновременно: второе упирается в уникальность.
+      if (isUniqueViolation(error)) throw decisionAlreadyMade();
+      throw error;
+    }
+    if (!result) {
+      // Статус сменили параллельно (например, администратор): решение не
+      // затирает чужой переход.
+      const current = await this.repository.findById(request.id);
+      if (!current) throw notFound();
+      if (current.decision || TERMINAL_STATUSES.includes(current.status)) {
+        throw decisionAlreadyMade();
+      }
+      throw invalidTransition(current.status, target);
+    }
 
-    await this.notifyDecision(updated, dto.result);
+    if (result.restored) {
+      await this.recordClientRestore(
+        request,
+        { id: userId, role: UserRole.CLIENT },
+        'CLIENT_DECISION',
+      );
+    }
+    await this.notifyDecision(result.request, dto.result);
     this.logger.log(
       `event=decision_made request=${request.id} result=${dto.result} reason=${dto.reason ?? '-'}`,
     );
-    return this.toView(updated);
+    return this.toView(result.request);
+  }
+
+  // --- архив и удаление ----------------------------------------------------
+
+  async bulk(action: BulkAction, selection: RequestsSelection, actor: Actor): Promise<BulkReport> {
+    const ids = await this.resolveSelection(selection);
+    const operation = { id: randomUUID(), size: ids.length };
+
+    if (action === 'DELETE') return this.deleteMany(ids, actor, operation);
+
+    const items: BulkReportItem[] = [];
+    for (const id of ids) {
+      items.push(await this.archiveOrRestoreOne(action, id, actor, operation));
+    }
+    return buildReport(action, items);
+  }
+
+  async preview(
+    selection: { ids: string[] } | { filter: RequestsFilter },
+  ): Promise<RequestsPreview> {
+    const where = 'ids' in selection ? { id: { in: selection.ids } } : scopeWhere(selection.filter);
+    const raw = await this.repository.preview(where, PREVIEW_FLAGGED_LIMIT);
+    const byStatus = Object.fromEntries(
+      Object.values(RequestStatus).map((status) => [status, 0]),
+    ) as Record<RequestStatus, number>;
+    for (const group of raw.byStatus) byStatus[group.status] = group.count;
+    return { total: raw.total, byStatus, flagged: raw.flagged, flaggedTotal: raw.flaggedTotal };
+  }
+
+  /**
+   * Идентификаторы, над которыми выполняется операция. В режиме фильтра
+   * область пересчитывается на сервере и сверяется с числом, которое видел
+   * администратор; список фиксируется в момент сверки (план Р-7).
+   */
+  private async resolveSelection(selection: RequestsSelection): Promise<string[]> {
+    if ('ids' in selection) return selection.ids;
+    const total = await this.repository.countScope(selection.filter);
+    assertSelectionMatches(total, selection.expectedTotal);
+    return this.repository.listScopeIds(selection.filter, BULK_MAX_BY_FILTER);
+  }
+
+  private async archiveOrRestoreOne(
+    action: 'ARCHIVE' | 'RESTORE',
+    id: string,
+    actor: Actor,
+    operation: { id: string; size: number },
+  ): Promise<BulkReportItem> {
+    const seesArchive = hasPermission(actor, 'requests.archive.view');
+    try {
+      let outcome: ArchiveOutcome;
+      if (action === 'ARCHIVE') {
+        outcome = await this.repository.archive(id, actor.id);
+      } else if (seesArchive) {
+        outcome = await this.repository.restore(id);
+      } else {
+        // Без права видеть архив архивной заявки для актора нет.
+        outcome = { kind: 'MISSING' };
+      }
+
+      if (outcome.kind === 'MISSING') return skipped(id, null, 'NOT_FOUND');
+      if (outcome.kind === 'UNCHANGED') {
+        if (action === 'ARCHIVE' && !seesArchive) return skipped(id, null, 'NOT_FOUND');
+        return skipped(
+          id,
+          outcome.number,
+          action === 'ARCHIVE' ? 'ALREADY_ARCHIVED' : 'NOT_ARCHIVED',
+        );
+      }
+
+      this.logger.log(
+        `event=request_${action === 'ARCHIVE' ? 'archived' : 'restored'} request=${id} number=${outcome.number} actor=${actor.id}`,
+      );
+      await this.audit.record({
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: action === 'ARCHIVE' ? 'REQUEST_ARCHIVE' : 'REQUEST_RESTORE',
+        targetType: 'REQUEST',
+        targetId: id,
+        targetNumber: outcome.number,
+        operationId: operation.id,
+        operationSize: operation.size,
+        details: { status: outcome.status },
+      });
+      return done(id, outcome.number);
+    } catch (error) {
+      this.logger.error(
+        `event=request_bulk_item_failed action=${action} request=${id} error=${errorText(error)}`,
+      );
+      return failed(id);
+    }
+  }
+
+  /**
+   * Удаление заявок навсегда (план Р-4).
+   *
+   * По каждой заявке: ключи файлов у модуля files, затем транзакция БД
+   * (блокировка, ключи смет, снимок, DELETE с каскадом). Сбой одной заявки
+   * её не удаляет и не трогает остальные (К-П2.31). Объекты хранилища
+   * стираются ПОСЛЕ всех транзакций: сбой хранилища заявку не возвращает,
+   * а оставляет строку лога с ключами и текстом ошибки (К-П2.13).
+   */
+  private async deleteMany(
+    ids: string[],
+    actor: Actor,
+    operation: { id: string; size: number },
+  ): Promise<BulkReport> {
+    const includeArchived = hasPermission(actor, 'requests.archive.view');
+    const items: BulkReportItem[] = [];
+    const deleted: Array<{ id: string; snapshot: DeletedRequestSnapshot; keys: string[] }> = [];
+
+    for (const id of ids) {
+      try {
+        const fileKeys = await this.files.listStorageKeysByRequest(id);
+        const snapshot = await this.repository.deleteRequest(id, includeArchived);
+        if (!snapshot) {
+          items.push(skipped(id, null, 'NOT_FOUND'));
+          continue;
+        }
+        deleted.push({ id, snapshot, keys: [...fileKeys, ...snapshot.quoteKeys] });
+        items.push(done(id, snapshot.number));
+      } catch (error) {
+        this.logger.error(
+          `event=request_bulk_item_failed action=DELETE request=${id} error=${errorText(error)}`,
+        );
+        items.push(failed(id));
+      }
+    }
+
+    const { failed: failedKeys } = await this.files.deleteObjects(
+      deleted.flatMap((entry) => entry.keys),
+    );
+    const failures = new Map(failedKeys.map((entry) => [entry.key, entry.error]));
+
+    for (const entry of deleted) {
+      const notDeleted = entry.keys.filter((key) => failures.has(key));
+      const item = items.find((candidate) => candidate.id === entry.id);
+      if (item) item.filesNotDeleted = notDeleted.length;
+      if (notDeleted.length > 0) {
+        const errors = [...new Set(notDeleted.map((key) => failures.get(key)))].join(' | ');
+        this.logger.error(
+          `event=request_storage_cleanup_failed request=${entry.id} number=${entry.snapshot.number} failed=${notDeleted.length} keys=${notDeleted.join(',')} error=${errors}`,
+        );
+      }
+      this.logger.log(
+        `event=request_deleted request=${entry.id} number=${entry.snapshot.number} status=${entry.snapshot.status} objects=${entry.keys.length} actor=${actor.id}`,
+      );
+      await this.audit.record({
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: 'REQUEST_DELETE',
+        targetType: 'REQUEST',
+        targetId: entry.id,
+        targetNumber: entry.snapshot.number,
+        operationId: operation.id,
+        operationSize: operation.size,
+        details: {
+          status: entry.snapshot.status,
+          hadQuote: entry.snapshot.hadQuote,
+          hadDecision: entry.snapshot.hadDecision,
+          filesNotDeleted: notDeleted.length,
+        },
+      });
+    }
+
+    return buildReport('DELETE', items);
+  }
+
+  /** Возврат из архива действием клиента: запись в журнал действий. */
+  private async recordClientRestore(
+    request: RequestWithDecision,
+    actor: Pick<Actor, 'id' | 'role'>,
+    reason: 'CLIENT_MESSAGE' | 'CLIENT_DECISION',
+  ): Promise<void> {
+    this.logger.log(`event=request_restored request=${request.id} reason=${reason}`);
+    await this.audit.record({
+      actorId: actor.id,
+      actorRole: actor.role,
+      action: 'REQUEST_RESTORE',
+      targetType: 'REQUEST',
+      targetId: request.id,
+      targetNumber: request.number,
+      operationId: randomUUID(),
+      operationSize: 1,
+      details: { reason, status: request.status },
+    });
+  }
+
+  /** Читать чужую заявку можно только с правом requests.read_all. */
+  private canRead(request: Visibility, actor: Actor): boolean {
+    return request.userId === actor.id || hasPermission(actor, 'requests.read_all');
+  }
+
+  /**
+   * Видит ли актор заявку с учётом архива. Архивная заявка без права
+   * requests.archive.view для сотрудника не существует; владелец видит
+   * свою всегда (архив клиенту не показывается).
+   */
+  private isVisible(request: Visibility, actor: Pick<Actor, 'id' | 'permissions'>): boolean {
+    if (request.archivedAt === null) return true;
+    if (request.userId === actor.id) return true;
+    return actor.permissions.includes('requests.archive.view');
   }
 
   // --- внутреннее ----------------------------------------------------------
@@ -577,10 +916,13 @@ export class RequestsService implements RequestsPublicService {
     });
   }
 
-  private async toDetailView(request: RequestWithDecision): Promise<RequestDetailView> {
+  private async toDetailView(
+    request: RequestWithDecision,
+    options: { withActorNames: boolean },
+  ): Promise<RequestDetailView> {
     const view = await this.toView(request);
     const [statusLog, comments] = await Promise.all([
-      this.getStatusLog(request.id),
+      this.getStatusLog(request.id, options),
       this.buildComments(request.id, view.files),
     ]);
     return { ...view, statusLog, comments };
@@ -656,4 +998,67 @@ function toQuoteView(quote: Quote): RequestQuoteView {
     totalAmount: quote.totalAmount,
     createdAt: quote.createdAt.toISOString(),
   };
+}
+
+/** Признак архива для ответов сотруднику. */
+function archiveFields(request: RequestWithDecision): {
+  archivedAt: string | null;
+  archivedById: string | null;
+} {
+  return {
+    archivedAt: request.archivedAt ? request.archivedAt.toISOString() : null,
+    archivedById: request.archivedById,
+  };
+}
+
+function transitionActorOf(actor: Actor): TransitionActor {
+  if (hasPermission(actor, 'requests.status.change_any')) return 'ADMIN_ANY';
+  if (hasPermission(actor, 'requests.status.change')) return 'STAFF';
+  return 'CLIENT_OWNER';
+}
+
+/** Снимок снятого решения клиента для журнала действий. */
+function decisionSnapshot(decision: Decision) {
+  return {
+    result: decision.result,
+    reason: decision.reason,
+    comment: decision.comment,
+    createdAt: decision.createdAt.toISOString(),
+  };
+}
+
+function notFound(): AppException {
+  return new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
+}
+
+function invalidTransition(from: RequestStatus, to: RequestStatus): AppException {
+  return new AppException(
+    409,
+    ErrorCode.INVALID_STATUS_TRANSITION,
+    `Transition ${from} -> ${to} is not allowed`,
+  );
+}
+
+function decisionAlreadyMade(): AppException {
+  return new AppException(409, ErrorCode.DECISION_ALREADY_MADE, 'Decision is already made');
+}
+
+function done(id: string, number: number): BulkReportItem {
+  return { id, number, result: 'DONE', code: null, filesNotDeleted: 0 };
+}
+
+function skipped(
+  id: string,
+  number: number | null,
+  code: 'ALREADY_ARCHIVED' | 'NOT_ARCHIVED' | 'NOT_FOUND',
+): BulkReportItem {
+  return { id, number, result: 'SKIPPED', code, filesNotDeleted: 0 };
+}
+
+function failed(id: string): BulkReportItem {
+  return { id, number: null, result: 'FAILED', code: 'INTERNAL_ERROR', filesNotDeleted: 0 };
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

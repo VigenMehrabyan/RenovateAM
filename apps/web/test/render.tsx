@@ -6,16 +6,61 @@ import { I18nextProvider } from 'react-i18next';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '@/i18n';
 import { AuthProvider } from '@/features/auth/auth-context';
-import type { AuthUser } from '@/lib/api-types';
+import type { AuthUser, Permission, UserRole } from '@/lib/api-types';
+
+/** Все права контракта (§3.1): ADMIN получает их все. */
+export const ALL_PERMISSIONS: readonly Permission[] = [
+  'admin.access',
+  'requests.read_all',
+  'requests.status.change',
+  'requests.status.change_any',
+  'requests.comment',
+  'quotes.upload',
+  'quotes.download',
+  'requests.archive.view',
+  'requests.archive',
+  'requests.restore',
+  'requests.delete',
+  'chat.leads.read',
+  'chat.leads.handle',
+  'chat.leads.delete',
+  'pricing.rates.read',
+  'pricing.rates.write',
+  'users.read',
+  'files.download_any',
+];
+
+/**
+ * Права по роли ровно как в контракте (§3.1). На сайте этой таблицы нет и
+ * быть не должно: права присылает сервер. Здесь она только затем, чтобы
+ * тестовый пользователь получил тот же набор, что дал бы `/auth/me`.
+ */
+export const ROLE_PERMISSIONS: Record<UserRole, readonly Permission[]> = {
+  CLIENT: [],
+  ESTIMATOR: [
+    'admin.access',
+    'requests.read_all',
+    'requests.status.change',
+    'requests.comment',
+    'quotes.upload',
+    'quotes.download',
+    'chat.leads.read',
+    'chat.leads.handle',
+    'files.download_any',
+  ],
+  ADMIN: ALL_PERMISSIONS,
+};
 
 export function makeUser(overrides: Partial<AuthUser> = {}): AuthUser {
+  const role = overrides.role ?? 'CLIENT';
   return {
     id: 'u1',
     fullName: 'Արամ Պետրոսյան',
     email: 'aram@example.am',
-    role: 'CLIENT',
+    role,
     locale: 'RU',
     emailVerified: true,
+    permissions: ROLE_PERMISSIONS[role],
     ...overrides,
   };
 }

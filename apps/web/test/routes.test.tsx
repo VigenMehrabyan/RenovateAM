@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import { App } from '@/App';
-import { makeUser, renderWithProviders } from './render';
+import { ROLE_PERMISSIONS, makeUser, renderWithProviders } from './render';
 
 beforeEach(() => {
   globalThis.fetch = vi.fn().mockImplementation((input: RequestInfo | URL) => {
@@ -35,6 +35,36 @@ describe('доступ к маршрутам', () => {
     renderWithProviders(<App />, { route: '/admin', user: makeUser({ role: 'CLIENT' }) });
     expect(await screen.findByRole('heading', { name: 'Личный кабинет' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Очередь заявок' })).not.toBeInTheDocument();
+  });
+
+  it('в админку пускает право admin.access, а не роль', async () => {
+    renderWithProviders(<App />, {
+      route: '/admin',
+      user: makeUser({ role: 'ESTIMATOR', permissions: [] }),
+    });
+    expect(await screen.findByRole('heading', { name: 'Личный кабинет' })).toBeInTheDocument();
+  });
+
+  it('ссылка «Ставки» в шапке по праву pricing.rates.read', async () => {
+    const view = renderWithProviders(<App />, {
+      route: '/admin',
+      user: makeUser({ role: 'ESTIMATOR' }),
+    });
+    await screen.findByRole('heading', { name: 'Очередь заявок' });
+    expect(screen.queryByRole('link', { name: 'Ставки и коэффициенты' })).toBeNull();
+    view.unmount();
+
+    renderWithProviders(<App />, {
+      route: '/admin',
+      user: makeUser({
+        role: 'ESTIMATOR',
+        permissions: [...ROLE_PERMISSIONS.ESTIMATOR, 'pricing.rates.read'],
+      }),
+    });
+    await screen.findByRole('heading', { name: 'Очередь заявок' });
+    expect(screen.getAllByRole('link', { name: 'Ставки и коэффициенты' }).length).toBeGreaterThan(
+      0,
+    );
   });
 
   it('сметчика в очередь пускает', async () => {

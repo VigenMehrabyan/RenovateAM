@@ -16,6 +16,8 @@ export const DATABASE_AVAILABLE = Boolean(
 );
 
 const TABLES = [
+  'admin_actions',
+  'chat_deleted_model_calls',
   'chat_messages',
   'chat_sessions',
   'comment_files',
@@ -273,4 +275,23 @@ export async function uploadFile(
     .expect(200);
 
   return fileId;
+}
+
+/**
+ * Ждёт, пока запрос приложения встанет в очередь за блокировкой строки.
+ *
+ * Так тест воспроизводит гонку детерминированно: держит строку `FOR UPDATE`
+ * в своей транзакции, запускает запрос, дожидается, что тот упёрся в
+ * блокировку, меняет строку и только потом отпускает.
+ */
+export async function waitForLockWaiter(db: Client): Promise<void> {
+  for (let attempt = 0; attempt < 400; attempt += 1) {
+    const { rows } = await db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND datname = current_database()`,
+    );
+    if ((rows[0]?.n ?? 0) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error('запрос приложения так и не упёрся в блокировку');
 }

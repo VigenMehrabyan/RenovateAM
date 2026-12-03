@@ -1,8 +1,12 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { hasPermission } from '@common/auth/permissions';
+import { mapWithConcurrency } from '@common/bulk/bulk';
 import { AppException } from '@common/errors/app.exception';
 import { ErrorCode } from '@common/errors/error-codes';
-import { FileKind, UserRole } from '@db/enums';
+import { isForeignKeyViolation } from '@common/prisma/prisma-errors';
+import type { Actor } from '@common/types/auth-user';
+import { FileKind } from '@db/enums';
 import type { RequestFile } from '@db';
 import { FilesRepository } from './files.repository';
 import { STORAGE_PROVIDER, type StorageProvider } from './storage/storage.provider';
@@ -19,6 +23,12 @@ export const SIGNED_URL_TTL_SECONDS = 15 * 60;
  * ссылка давно истекла, файла за записью нет, и держать её незачем.
  */
 export const STALE_DRAFT_TTL_MS = 60 * 60 * 1000;
+
+/**
+ * Удаление объектов при удалении заявки идёт по одному ключу в восемь
+ * потоков: пакетный DeleteObjects требует контрольной суммы тела.
+ */
+export const DELETE_CONCURRENCY = 8;
 
 /** Белый список форматов: PDF, JPG, PNG, DWG (US-3). */
 export const ALLOWED_MIME: Record<string, string[]> = {
@@ -98,16 +108,24 @@ export class FilesService implements FilesPublicService {
     // Ключ строит сервер: имя клиента в путь не попадает.
     const storageKey = `requests/${scope}/${params.kind.toLowerCase()}/${fileId}${extension ? `.${extension}` : ''}`;
 
-    await this.repository.create({
-      id: fileId,
-      userId: params.userId,
-      requestId: params.requestId ?? null,
-      kind: params.kind,
-      originalName: params.originalName,
-      storageKey,
-      mime: params.mime,
-      size: params.size,
-    });
+    try {
+      await this.repository.create({
+        id: fileId,
+        userId: params.userId,
+        requestId: params.requestId ?? null,
+        kind: params.kind,
+        originalName: params.originalName,
+        storageKey,
+        mime: params.mime,
+        size: params.size,
+      });
+    } catch (error) {
+      // Заявку удалили между проверкой и записью: её больше нет, а не сбой.
+      if (isForeignKeyViolation(error)) {
+        throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
+      }
+      throw error;
+    }
 
     const { url, requiredHeaders } = await this.storage.createUploadUrl({
       key: storageKey,
@@ -152,13 +170,12 @@ export class FilesService implements FilesPublicService {
     return toMeta(updated);
   }
 
-  /** Ссылка на скачивание. Владелец — свои файлы, сметчик и админ — любые. */
-  async createDownloadUrl(fileId: string, actor: { id: string; role: UserRole }) {
+  /** Ссылка на скачивание. Владелец — свои файлы, с правом files.download_any — любые. */
+  async createDownloadUrl(fileId: string, actor: Actor) {
     const file = await this.repository.findById(fileId);
     if (!file) throw new AppException(404, ErrorCode.NOT_FOUND, 'File not found');
 
-    const isStaff = actor.role === UserRole.ESTIMATOR || actor.role === UserRole.ADMIN;
-    if (!isStaff && file.userId !== actor.id) {
+    if (!hasPermission(actor, 'files.download_any') && file.userId !== actor.id) {
       throw new AppException(403, ErrorCode.FORBIDDEN, 'File belongs to another user');
     }
 
@@ -205,7 +222,15 @@ export class FilesService implements FilesPublicService {
         'No more than 10 files per request',
       );
     }
-    await this.repository.attachToRequest(fileIds, requestId, userId);
+    try {
+      await this.repository.attachToRequest(fileIds, requestId, userId);
+    } catch (error) {
+      // Заявку удалили между проверкой и привязкой: 404, а не 500.
+      if (isForeignKeyViolation(error)) {
+        throw new AppException(404, ErrorCode.NOT_FOUND, 'Request not found');
+      }
+      throw error;
+    }
     return this.listByRequest(requestId);
   }
 
@@ -221,6 +246,25 @@ export class FilesService implements FilesPublicService {
     return {
       url,
       expiresAt: new Date(Date.now() + SIGNED_URL_TTL_SECONDS * 1000).toISOString(),
+    };
+  }
+
+  async listStorageKeysByRequest(requestId: string): Promise<string[]> {
+    return this.repository.listStorageKeysByRequest(requestId);
+  }
+
+  async deleteObjects(keys: string[]): Promise<{ failed: Array<{ key: string; error: string }> }> {
+    const outcomes = await mapWithConcurrency(keys, DELETE_CONCURRENCY, async (key) => {
+      try {
+        await this.storage.delete(key);
+        return null;
+      } catch (error) {
+        // Текст поставщика нужен дословно: по нему разбирают сбой хранилища.
+        return { key, error: error instanceof Error ? error.message : String(error) };
+      }
+    });
+    return {
+      failed: outcomes.filter((outcome): outcome is { key: string; error: string } => !!outcome),
     };
   }
 

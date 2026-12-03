@@ -9,7 +9,7 @@ import {
 import { ThrottlerException } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { AppException } from './app.exception';
-import { ErrorCode, type ApiErrorBody } from './error-codes';
+import { ErrorCode, type ApiErrorBody, type ApiErrorDetail } from './error-codes';
 
 /**
  * Единый формат ответа об ошибке (docs/ARCHITECTURE.md §9).
@@ -28,7 +28,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code: string = ErrorCode.INTERNAL_ERROR;
     let message = 'Internal server error';
-    let details: Array<{ field: string; code: string }> | undefined;
+    let details: ApiErrorDetail[] | undefined;
 
     if (exception instanceof AppException) {
       status = exception.getStatus();

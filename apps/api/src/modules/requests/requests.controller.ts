@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { EmailVerifiedGuard } from '@common/guards/email-verified.guard';
-import type { AuthUser } from '@common/types/auth-user';
+import { toActor, type AuthUser } from '@common/types/auth-user';
 import { CreateCommentDto } from './dto/create-comment.dto';
 import { CreateRequestDto } from './dto/create-request.dto';
 import { DecisionDto } from './dto/decision.dto';
@@ -36,13 +36,13 @@ export class RequestsController {
   /** Заявка целиком: параметры, файлы, смета и журнал статусов. */
   @Get(':id')
   async getOne(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.requests.getForActor(id, { id: user.id, role: user.role });
+    return this.requests.getForActor(id, toActor(user));
   }
 
   /** Ссылка на смету для владельца заявки (для staff есть свой маршрут в админке). */
   @Get(':id/quote/download-url')
   async quoteDownloadUrl(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: AuthUser) {
-    return this.requests.getQuoteDownloadUrl(id, { id: user.id, role: user.role });
+    return this.requests.getQuoteDownloadUrl(id, toActor(user));
   }
 
   /**
@@ -63,7 +63,7 @@ export class RequestsController {
     @Body() dto: CreateCommentDto,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.requests.addComment(id, { id: user.id, role: user.role }, dto);
+    return this.requests.addComment(id, toActor(user), dto);
   }
 
   @UseGuards(EmailVerifiedGuard)

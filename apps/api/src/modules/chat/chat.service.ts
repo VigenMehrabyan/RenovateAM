@@ -1,9 +1,20 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { CONFIG, type AppConfig } from '@config';
+import {
+  assertSelectionMatches,
+  buildReport,
+  BULK_MAX_BY_FILTER,
+  type BulkReport,
+  type BulkReportItem,
+} from '@common/bulk/bulk';
 import { AppException } from '@common/errors/app.exception';
 import { ErrorCode } from '@common/errors/error-codes';
+import { isForeignKeyViolation, isRecordNotFound } from '@common/prisma/prisma-errors';
+import type { Actor } from '@common/types/auth-user';
 import type { ChatMessage, ChatSession } from '@db';
 import type { ChatAnswerSource, Locale } from '@db/enums';
+import { AUDIT_PUBLIC_SERVICE, type AuditPublicService } from '@modules/audit/public';
 import {
   NOTIFICATIONS_PUBLIC_SERVICE,
   type NotificationsPublicService,
@@ -22,6 +33,8 @@ import type {
   ChatConversation,
   ChatLeadList,
   ChatLeadRow,
+  ChatLeadsPreview,
+  ChatLeadsSelection,
   ChatMessageView,
   ChatPublicService,
   ChatReply,
@@ -83,6 +96,7 @@ export class ChatService implements ChatPublicService {
     private readonly llm: ChatLlmService,
     @Inject(NOTIFICATIONS_PUBLIC_SERVICE)
     private readonly notifications: NotificationsPublicService,
+    @Inject(AUDIT_PUBLIC_SERVICE) private readonly audit: AuditPublicService,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -143,16 +157,18 @@ export class ChatService implements ChatPublicService {
     const { reply, source, locale = detected } = await this.botReply(sessionId, text, detected);
 
     const now = new Date();
-    await this.repository.appendMessages(
-      sessionId,
-      [
-        { role: 'VISITOR', text: truncate(text), entryId: null, answerSource: null },
-        botMessage(reply, source),
-      ],
-      now,
+    await orSessionGone(
+      this.repository.appendMessages(
+        sessionId,
+        [
+          { role: 'VISITOR', text: truncate(text), entryId: null, answerSource: null },
+          botMessage(reply, source),
+        ],
+        now,
+      ),
     );
     if (locale !== session.locale) {
-      await this.repository.updateSession(sessionId, { locale });
+      await orSessionGone(this.repository.updateSession(sessionId, { locale }));
     }
 
     return reply;
@@ -167,12 +183,14 @@ export class ChatService implements ChatPublicService {
 
     const alreadyLead = session.leadCapturedAt !== null;
     const capturedAt = session.leadCapturedAt ?? new Date();
-    await this.repository.updateSession(sessionId, {
-      contactName: validated.name,
-      contactEmail: validated.email,
-      contactPhone: validated.phone,
-      leadCapturedAt: capturedAt,
-    });
+    await orSessionGone(
+      this.repository.updateSession(sessionId, {
+        contactName: validated.name,
+        contactEmail: validated.email,
+        contactPhone: validated.phone,
+        leadCapturedAt: capturedAt,
+      }),
+    );
 
     const reply = await this.contactsReply(session);
 
@@ -213,9 +231,13 @@ export class ChatService implements ChatPublicService {
     // Идемпотентность: повторный вызов не плодит уведомления (§5.1).
     const alreadyRequested = session.handoffRequestedAt !== null;
     if (!alreadyRequested) {
-      await this.repository.updateSession(sessionId, { handoffRequestedAt: new Date() });
+      await orSessionGone(
+        this.repository.updateSession(sessionId, { handoffRequestedAt: new Date() }),
+      );
     }
-    await this.repository.appendMessages(sessionId, [botMessage(reply, 'KEYWORDS')], new Date());
+    await orSessionGone(
+      this.repository.appendMessages(sessionId, [botMessage(reply, 'KEYWORDS')], new Date()),
+    );
 
     if (!alreadyRequested) {
       const question = await this.repository.findFirstVisitorMessage(sessionId);
@@ -282,12 +304,91 @@ export class ChatService implements ChatPublicService {
       return toLeadRow(session, question?.text ?? null);
     }
 
-    const updated = await this.repository.updateSession(sessionId, {
-      handledAt: new Date(),
-      handledById: actor.id,
-    });
+    const updated = await orSessionGone(
+      this.repository.updateSession(sessionId, {
+        handledAt: new Date(),
+        handledById: actor.id,
+      }),
+    );
     const question = await this.repository.findFirstVisitorMessage(sessionId);
     return toLeadRow(updated, question?.text ?? null);
+  }
+
+  /**
+   * Удаление лидов (план Р-6). Каждый лид в своей транзакции: сбой одного не
+   * трогает остальные. Анонимный разговор без контактов лидом не считается
+   * и не удаляется ни по фильтру, ни по `ids` (решение 7а.11).
+   */
+  async deleteLeads(selection: ChatLeadsSelection, actor: Actor): Promise<BulkReport> {
+    let ids: string[];
+    if ('ids' in selection) {
+      ids = selection.ids;
+    } else {
+      const total = await this.repository.countLeads(selection.filter.handled);
+      assertSelectionMatches(total, selection.expectedTotal);
+      ids = await this.repository.listLeadIds(selection.filter.handled, BULK_MAX_BY_FILTER);
+    }
+    const operationId = randomUUID();
+
+    const items: BulkReportItem[] = [];
+    for (const id of ids) {
+      try {
+        const snapshot = await this.repository.deleteLead(id);
+        if (!snapshot) {
+          items.push({
+            id,
+            number: null,
+            result: 'SKIPPED',
+            code: 'NOT_FOUND',
+            filesNotDeleted: 0,
+          });
+          continue;
+        }
+        // Без контактов: удаление может быть просьбой стереть персональные данные.
+        this.logger.log(
+          `event=chat_lead_deleted session=${id} messages=${snapshot.messages} modelCalls=${snapshot.modelCalls} actor=${actor.id}`,
+        );
+        await this.audit.record({
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: 'CHAT_LEAD_DELETE',
+          targetType: 'CHAT_SESSION',
+          targetId: id,
+          operationId,
+          operationSize: ids.length,
+          details: {
+            handled: snapshot.handled,
+            handoffRequested: snapshot.handoffRequested,
+            messages: snapshot.messages,
+          },
+        });
+        items.push({ id, number: null, result: 'DONE', code: null, filesNotDeleted: 0 });
+      } catch (error) {
+        this.logger.error(
+          `event=chat_lead_delete_failed session=${id} error=${error instanceof Error ? error.message : String(error)}`,
+        );
+        items.push({
+          id,
+          number: null,
+          result: 'FAILED',
+          code: 'INTERNAL_ERROR',
+          filesNotDeleted: 0,
+        });
+      }
+    }
+    return buildReport('DELETE', items);
+  }
+
+  async previewLeads(
+    selection: { ids: string[] } | { filter: { handled?: boolean } },
+  ): Promise<ChatLeadsPreview> {
+    return this.repository.previewLeads(
+      'ids' in selection
+        ? { ids: selection.ids }
+        : selection.filter.handled === undefined
+          ? {}
+          : { handled: selection.filter.handled },
+    );
   }
 
   // --- внутреннее ----------------------------------------------------------
@@ -557,6 +658,20 @@ function truncate(text: string): string {
 
 function sessionNotFound(): AppException {
   return new AppException(404, ErrorCode.CHAT_SESSION_NOT_FOUND, 'Chat session not found');
+}
+
+/**
+ * Запись в разговор, который удалили между проверкой и записью: внешний
+ * ключ или «записи нет». Для посетителя это то же, что просроченная сессия:
+ * 404 CHAT_SESSION_NOT_FOUND, и виджет молча начинает новую (К-П4.9).
+ */
+async function orSessionGone<T>(write: Promise<T>): Promise<T> {
+  try {
+    return await write;
+  } catch (error) {
+    if (isForeignKeyViolation(error) || isRecordNotFound(error)) throw sessionNotFound();
+    throw error;
+  }
 }
 
 /**

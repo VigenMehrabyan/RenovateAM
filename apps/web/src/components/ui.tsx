@@ -26,7 +26,7 @@ import { formatAmd } from '@/lib/format';
  *  · остальные — вспомогательные.
  * При наведении меняется заливка, при нажатии — масштаб (`.btn-fill`).
  */
-type ButtonVariant = 'primary' | 'onDark' | 'secondary' | 'ghost' | 'danger';
+type ButtonVariant = 'primary' | 'onDark' | 'secondary' | 'ghost' | 'danger' | 'dangerSolid';
 
 // Перенос подписи оставлен включённым намеренно: армянское «Ուղարկել հայտը
 // մասնագետին» одной строкой задаёт кнопке min-content 265 px и вместе с полями
@@ -42,6 +42,9 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   secondary: 'border border-ink-300 bg-white text-ink-800 [--btn-fill:#edf1ee]',
   ghost: 'text-accent-500 underline underline-offset-4 [--btn-fill:#edf1ee]',
   danger: 'border border-danger-500 bg-white text-danger-500 [--btn-fill:#f7eceb]',
+  // Заливка опасным цветом только там, где необратимое действие и
+  // происходит: кнопка подтверждения в диалоге. Наведение `danger-600`.
+  dangerSolid: 'border border-danger-500 bg-danger-500 text-white [--btn-fill:#872e27]',
 };
 
 /** Классы кнопки для случаев, где нужен обычный `<a>` (якорь на этой же странице). */
@@ -53,9 +56,18 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
 }
 
-export function Button({ variant = 'primary', className = '', ...rest }: ButtonProps): JSX.Element {
-  return <button className={`${BUTTON_BASE} ${BUTTON_VARIANTS[variant]} ${className}`} {...rest} />;
-}
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'primary', className = '', ...rest },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      className={`${BUTTON_BASE} ${BUTTON_VARIANTS[variant]} ${className}`}
+      {...rest}
+    />
+  );
+});
 
 export function ButtonLink({
   to,
@@ -369,10 +381,11 @@ export const TextArea = forwardRef<
 
 /* ---------------------------------- Alert ---------------------------------- */
 
-type AlertTone = 'info' | 'warning' | 'success' | 'danger';
+type AlertTone = 'info' | 'warning' | 'success' | 'danger' | 'neutral';
 
 const ALERT_TONES: Record<AlertTone, string> = {
   info: 'border-l-accent-500 bg-accent-50 text-accent-900',
+  neutral: 'border-l-ink-500 bg-ink-100 text-ink-800',
   warning: 'border-l-amber-500 bg-amber-50 text-amber-700',
   success: 'border-l-success-500 bg-success-50 text-success-600',
   danger: 'border-l-danger-500 bg-danger-50 text-danger-600',
@@ -414,13 +427,24 @@ const STATUS_TONES: Record<RequestStatus, string> = {
 export function StatusBadge({
   status,
   label,
+  size = 'md',
+  wrap = false,
 }: {
   status: RequestStatus;
   label: string;
+  /** `sm` для разбивки по статусам в диалоге. */
+  size?: 'sm' | 'md';
+  /**
+   * Перенос по словам. Нужен в узкой карточке телефона: армянское
+   * «Լրացուցիչ տվյալներ են անհրաժեշտ» одной строкой шире колонки.
+   */
+  wrap?: boolean;
 }): JSX.Element {
+  const sizing = size === 'sm' ? 'px-2 py-0.5 text-xs' : 'px-3 py-1 text-sm';
+  const shape = wrap ? 'whitespace-normal rounded-lg text-left' : 'whitespace-nowrap rounded-full';
   return (
     <span
-      className={`inline-flex items-center whitespace-nowrap rounded-full border px-3 py-1 text-sm font-medium ${STATUS_TONES[status]}`}
+      className={`inline-flex items-center border font-medium ${sizing} ${shape} ${STATUS_TONES[status]}`}
     >
       {label}
     </span>
@@ -477,6 +501,56 @@ export function DataRow({ label, value }: { label: string; value: ReactNode }): 
         {value}
       </dd>
     </div>
+  );
+}
+
+/** Пустое состояние списка: блок на месте таблицы. */
+export function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body?: string | undefined;
+  action?: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="mt-3 rounded-md border border-ink-200 bg-white px-4 py-10 text-center">
+      <p className="text-base font-medium text-ink-800">{title}</p>
+      {body ? <p className="mx-auto mt-1 max-w-prose text-sm text-ink-600">{body}</p> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  );
+}
+
+/**
+ * Объект не найден: удалён, ушёл в архив у сметчика или ссылка неверна.
+ * Экран, а не красная плашка на голом фоне: из письма или Telegram сюда
+ * попадают по ссылке, и человеку нужен путь обратно.
+ */
+export function NotFoundState({
+  title,
+  body,
+  backTo,
+  backLabel,
+}: {
+  title: string;
+  body: string;
+  backTo: string;
+  backLabel: string;
+}): JSX.Element {
+  return (
+    <Page dense>
+      <h1 className="text-2xl font-semibold" tabIndex={-1}>
+        {title}
+      </h1>
+      <p className="mt-2 text-sm text-ink-600">{body}</p>
+      <div className="mt-4">
+        <ButtonLink to={backTo} variant="secondary">
+          {backLabel}
+        </ButtonLink>
+      </div>
+    </Page>
   );
 }
 

@@ -42,6 +42,12 @@ export const ErrorCode = {
   ALREADY_VERIFIED: 'ALREADY_VERIFIED',
   /** Заявка отклонена: лента обсуждения остаётся, но только для чтения. */
   DISCUSSION_CLOSED: 'DISCUSSION_CLOSED',
+  /**
+   * Массовая операция «все по фильтру»: число записей на сервере уже не то,
+   * что видел администратор (кто-то создал или удалил запись). Ничего не
+   * изменено; новое число в details[0].value, диалог просит подтвердить снова.
+   */
+  SELECTION_CHANGED: 'SELECTION_CHANGED',
   // 410
   TOKEN_EXPIRED: 'TOKEN_EXPIRED',
   ESTIMATE_EXPIRED: 'ESTIMATE_EXPIRED',
@@ -52,6 +58,11 @@ export const ErrorCode = {
   VALIDATION_FAILED: 'VALIDATION_FAILED',
   AREA_OUT_OF_RANGE: 'AREA_OUT_OF_RANGE',
   COMMENT_REQUIRED: 'COMMENT_REQUIRED',
+  /**
+   * Массовая операция «все по фильтру»: записей больше предела (500).
+   * Ничего не изменено; число и предел в details, сайт просит сузить фильтры.
+   */
+  SELECTION_TOO_LARGE: 'SELECTION_TOO_LARGE',
   // 429
   RATE_LIMITED: 'RATE_LIMITED',
   RESEND_TOO_SOON: 'RESEND_TOO_SOON',
@@ -72,12 +83,22 @@ export const ErrorCode = {
 
 export type ErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode];
 
+/**
+ * Элемент `details`. `value` несут только ошибки, где сайту нужно число
+ * (SELECTION_CHANGED, SELECTION_TOO_LARGE); прежние details его не содержат.
+ */
+export interface ApiErrorDetail {
+  field: string;
+  code: string;
+  value?: number;
+}
+
 /** Тело ответа об ошибке — единое для всех 4xx/5xx. */
 export interface ApiErrorBody {
   error: {
     code: ErrorCodeValue | string;
     message: string;
-    details?: Array<{ field: string; code: string }>;
+    details?: ApiErrorDetail[];
     requestId: string;
   };
 }

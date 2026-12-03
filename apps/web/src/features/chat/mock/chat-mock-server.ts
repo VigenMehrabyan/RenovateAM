@@ -90,7 +90,7 @@ function jsonResponse(status: number, body: unknown): Response {
 function errorResponse(
   status: number,
   code: string,
-  details?: { field: string; code: string }[],
+  details?: { field: string; code: string; value?: number }[],
 ): Response {
   return jsonResponse(status, {
     error: { code, message: code, ...(details ? { details } : {}), requestId: 'mock' },
@@ -303,6 +303,91 @@ export function createChatMockServer(options: { passthrough?: typeof fetch } = {
     /* ------------------------------- админка ------------------------------ */
 
     if (path.startsWith('/admin/chat/sessions')) {
+      /*
+       * Массовое удаление и предпросмотр (план 2026-12-admin-archive-delete,
+       * контракт §3.3). Только лиды списка: анонимный разговор по `ids`
+       * пропускается как не найденный, фильтром не затрагивается.
+       */
+      if (
+        (path === '/admin/chat/sessions/bulk/delete' ||
+          path === '/admin/chat/sessions/bulk/preview') &&
+        method === 'POST'
+      ) {
+        const payload = (body ?? {}) as {
+          ids?: unknown;
+          filter?: { handled?: boolean };
+          expectedTotal?: unknown;
+        };
+        const isLead = (session: MockSession): boolean =>
+          session.leadCapturedAt !== null || session.handoffRequestedAt !== null;
+        const hasIds = payload.ids !== undefined;
+        const hasFilter = payload.filter !== undefined;
+        if (hasIds === hasFilter) {
+          return errorResponse(422, 'VALIDATION_FAILED', [
+            { field: 'selection', code: hasIds ? 'AMBIGUOUS' : 'REQUIRED' },
+          ]);
+        }
+        const preview = path.endsWith('/preview');
+        let targets: string[];
+        if (hasIds) {
+          const ids = Array.isArray(payload.ids) ? payload.ids.map(String) : [];
+          if (ids.length === 0) {
+            return errorResponse(422, 'VALIDATION_FAILED', [{ field: 'ids', code: 'EMPTY' }]);
+          }
+          targets = ids;
+        } else {
+          const handledFilter = payload.filter?.handled;
+          targets = leadRows()
+            .filter((row) => handledFilter === undefined || row.handled === handledFilter)
+            .map((row) => row.id);
+          if (!preview) {
+            if (targets.length > 500) {
+              return errorResponse(422, 'SELECTION_TOO_LARGE', [
+                { field: 'total', code: 'TOO_LARGE', value: targets.length },
+                { field: 'limit', code: 'MAX', value: 500 },
+              ]);
+            }
+            if (payload.expectedTotal !== targets.length) {
+              return errorResponse(409, 'SELECTION_CHANGED', [
+                { field: 'total', code: 'MISMATCH', value: targets.length },
+              ]);
+            }
+          }
+        }
+        const found = targets
+          .map((id) => sessions.get(id))
+          .filter((session): session is MockSession => session !== undefined && isLead(session));
+        if (preview) {
+          const unhandled = found.filter((session) => session.handledAt === null);
+          return jsonResponse(200, {
+            total: found.length,
+            unhandled: unhandled.length,
+            handoffUnhandled: unhandled.filter((session) => session.handoffRequestedAt !== null)
+              .length,
+          });
+        }
+        const items = targets.map((id) => {
+          const session = sessions.get(id);
+          if (!session || !isLead(session)) {
+            return { id, number: null, result: 'SKIPPED', code: 'NOT_FOUND', filesNotDeleted: 0 };
+          }
+          sessions.delete(id);
+          for (let index = messages.length - 1; index >= 0; index -= 1) {
+            if (messages[index]?.sessionId === id) messages.splice(index, 1);
+          }
+          return { id, number: null, result: 'DONE', code: null, filesNotDeleted: 0 };
+        });
+        const count = (result: string): number =>
+          items.filter((item) => item.result === result).length;
+        return jsonResponse(200, {
+          action: 'DELETE',
+          done: count('DONE'),
+          skipped: count('SKIPPED'),
+          failed: count('FAILED'),
+          items,
+        });
+      }
+
       const handled = /^\/admin\/chat\/sessions\/([^/]+)\/handled$/.exec(path);
       if (handled && method === 'POST') {
         const session = sessions.get(handled[1] ?? '');

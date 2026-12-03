@@ -1,6 +1,11 @@
 import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
+import {
+  permissionsForRole,
+  ROLE_PERMISSIONS,
+  type RolePermissionMap,
+} from '@common/auth/permissions';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { Public } from '@common/decorators/public.decorator';
 import { AppException } from '@common/errors/app.exception';
@@ -22,6 +27,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(ROLE_PERMISSIONS) private readonly rolePermissions: RolePermissionMap,
   ) {}
 
   @Public()
@@ -92,6 +98,9 @@ export class AuthController {
         role: user.role,
         locale: user.locale,
         emailVerified: user.emailVerified,
+        // Права по роли, с которой выпущен этот access-токен: ровно то, что
+        // будет проверять сервер. Сайт прячет кнопки по праву, а не по роли.
+        permissions: permissionsForRole(this.rolePermissions, user.role),
       },
     };
   }
@@ -121,7 +130,9 @@ export class AuthController {
   async me(@CurrentUser() user: AuthUser) {
     const profile = await this.auth.getUserById(user.id);
     if (!profile) throw new AppException(404, ErrorCode.NOT_FOUND, 'User not found');
-    return profile;
+    // Права по роли из access-токена, а не из профиля: сервер проверяет
+    // именно их, и до обновления токена действует прежняя роль (К-П5.5).
+    return { ...profile, permissions: user.permissions };
   }
 
   /**

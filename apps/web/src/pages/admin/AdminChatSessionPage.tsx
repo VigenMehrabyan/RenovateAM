@@ -1,12 +1,25 @@
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Link, useParams } from 'react-router-dom';
-import { Alert, Button, DataRow, Page, Section, Spinner } from '@/components/ui';
-import { isStaff, useAuth } from '@/features/auth/auth-context';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useToast } from '@/components/toast';
+import { Alert, Button, DataRow, NotFoundState, Page, Section, Spinner } from '@/components/ui';
+import { LeadsConfirm } from '@/features/admin-bulk/LeadsConfirm';
+import { isStaff, useAuth, useCan } from '@/features/auth/auth-context';
 import { adminChatApi } from '@/features/chat/api';
-import type { ChatAnswerSource } from '@/features/chat/types';
+import type { AdminChatSessionView, ChatAnswerSource } from '@/features/chat/types';
+import type { BulkReport } from '@/lib/api-types';
 import { formatDateTime } from '@/lib/format';
+import { ApiError } from '@/lib/http';
 import { useErrorMessage } from '@/lib/use-error-message';
+
+/** Разговора нет: удалён или ссылка неверна (К-П4.8). */
+function isGone(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 404 || error.code === 'NOT_FOUND' || error.code === 'CHAT_SESSION_NOT_FOUND')
+  );
+}
 
 /**
  * Пометка источника ответа бота (docs/CHAT.md §8.4). Заказчику важно видеть,
@@ -32,6 +45,7 @@ export function AdminChatSessionPage(): JSX.Element {
   const { t, i18n } = useTranslation();
   const { id = '' } = useParams();
   const { user } = useAuth();
+  const can = useCan();
   const toMessage = useErrorMessage();
   const queryClient = useQueryClient();
   const allowed = isStaff(user);
@@ -41,6 +55,7 @@ export function AdminChatSessionPage(): JSX.Element {
     queryKey,
     queryFn: () => adminChatApi.session(id),
     enabled: allowed && Boolean(id),
+    retry: (count, caught) => !isGone(caught) && count < 1,
   });
 
   const markHandled = useMutation({
@@ -52,6 +67,16 @@ export function AdminChatSessionPage(): JSX.Element {
   });
 
   if (isLoading || !allowed) return <Spinner label={t('common.loading')} />;
+  if (isGone(error) || (!error && !data)) {
+    return (
+      <NotFoundState
+        title={t('admin.chat.session.notFoundTitle')}
+        body={t('admin.chat.session.notFoundBody')}
+        backTo="/admin/chat"
+        backLabel={t('admin.chat.session.back')}
+      />
+    );
+  }
   if (error) {
     return (
       <Alert tone="danger" title={t('errors.title')}>
@@ -59,7 +84,7 @@ export function AdminChatSessionPage(): JSX.Element {
       </Alert>
     );
   }
-  if (!data) return <Alert tone="danger">{t('errors.NOT_FOUND')}</Alert>;
+  if (!data) return <Spinner label={t('common.loading')} />;
 
   return (
     <Page dense className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
@@ -72,7 +97,9 @@ export function AdminChatSessionPage(): JSX.Element {
             {t('admin.chat.session.back')}
           </Link>
           <div className="mt-2 flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-semibold">{t('admin.chat.session.title')}</h1>
+            <h1 className="text-2xl font-semibold" tabIndex={-1}>
+              {t('admin.chat.session.title')}
+            </h1>
             {data.handled ? (
               <span className="inline-flex items-center whitespace-nowrap rounded-full border border-success-100 bg-success-50 px-3 py-1 text-sm font-medium text-success-600">
                 {t('admin.chat.handledFlag')}
@@ -177,7 +204,7 @@ export function AdminChatSessionPage(): JSX.Element {
             <Alert tone="success" className="mt-4">
               {t('admin.chat.session.marked')}
             </Alert>
-          ) : (
+          ) : can('chat.leads.handle') ? (
             <Button
               type="button"
               className="mt-4 w-full"
@@ -186,9 +213,54 @@ export function AdminChatSessionPage(): JSX.Element {
             >
               {markHandled.isPending ? t('common.saving') : t('admin.chat.session.markHandled')}
             </Button>
-          )}
+          ) : null}
+
+          {can('chat.leads.delete') ? <DeleteLead session={data} /> : null}
         </Section>
       </aside>
     </Page>
+  );
+}
+
+/**
+ * «Удалить разговор» (указания дизайнера §4.3, К-П4.6). Переписка и контакты
+ * удаляются навсегда; после успеха переход в список и уведомление.
+ */
+function DeleteLead({ session }: { session: AdminChatSessionView }): JSX.Element {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+
+  const done = (report: BulkReport): void => {
+    setOpen(false);
+    const item = report.items[0];
+    if (item?.result === 'FAILED') {
+      toast.show({ tone: 'error', text: t(`admin.bulk.reason.${item.code ?? 'INTERNAL_ERROR'}`) });
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'chat', 'sessions'] });
+    navigate('/admin/chat');
+    queryClient.removeQueries({ queryKey: ['admin', 'chat', 'session', session.id] });
+    toast.show({ tone: 'success', text: t('toast.leadDeleted') });
+  };
+
+  return (
+    <div className="mt-4 border-t border-ink-200 pt-4">
+      <Button type="button" variant="danger" className="w-full" onClick={() => setOpen(true)}>
+        {t('admin.chat.session.delete')}
+      </Button>
+      <p className="mt-2 text-xs text-ink-600">{t('admin.chat.session.deleteHint')}</p>
+      {open ? (
+        <LeadsConfirm
+          selection={{ kind: 'ids', ids: [session.id] }}
+          single={{ handled: session.handled, handoffRequested: session.handoffRequested }}
+          submit={(body) => adminChatApi.bulkDelete(body)}
+          onDone={done}
+          onCancel={() => setOpen(false)}
+        />
+      ) : null}
+    </div>
   );
 }

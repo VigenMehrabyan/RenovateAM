@@ -101,6 +101,22 @@ enum ChatRole {
   BOT
 }
 
+/// Что сделал администратор: журнал действий admin_actions (миграция 0007).
+enum AdminActionType {
+  REQUEST_ARCHIVE
+  REQUEST_RESTORE
+  REQUEST_DELETE
+  /// Смена статуса администратором вне графа TRANSITIONS.
+  REQUEST_STATUS_MANUAL
+  CHAT_LEAD_DELETE
+}
+
+/// Над чем совершено действие из журнала admin_actions.
+enum AdminActionTarget {
+  REQUEST
+  CHAT_SESSION
+}
+
 /// Чем получен текст ответа бота (docs/CHAT.md §8). Для сообщений посетителя null.
 enum ChatAnswerSource {
   /// Детерминированный поиск по базе знаний. Единственный источник, когда ИИ выключен.
@@ -300,6 +316,12 @@ model Request {
   comment         String?       @db.VarChar(2000)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Признак архива: NULL значит «активная». Архив не статус, клиент его не видит.
+  /// Пишется сырым SQL, а не update: архив не должен трогать updated_at.
+  archivedAt      DateTime?     @map("archived_at") @db.Timestamptz(3)
+  /// Кто заархивировал. FK задаётся миграцией 0007; связи с User нет
+  /// намеренно: пользователи принадлежат модулю auth.
+  archivedById    String?       @map("archived_by_id") @db.Uuid
 
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   quickEstimate QuickEstimate?   @relation(fields: [quickEstimateId], references: [id], onDelete: SetNull)
@@ -315,6 +337,8 @@ model Request {
   @@index([userId, createdAt])
   /// Список кабинета: сортировка по дате последнего изменения.
   @@index([userId, updatedAt])
+  /// Вкладки очереди «Активные» и «Архив» с сортировкой по дате.
+  @@index([archivedAt, createdAt])
   @@map("requests")
 }
 
@@ -326,6 +350,8 @@ model StatusLogEntry {
   toStatus   RequestStatus  @map("to_status")
   actorId    String?        @map("actor_id") @db.Uuid
   comment    String?        @db.VarChar(2000)
+  /// Переход сделан администратором вне графа TRANSITIONS («вручную»).
+  isManual   Boolean        @default(false) @map("is_manual")
   createdAt  DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
 
   request Request @relation(fields: [requestId], references: [id], onDelete: Cascade)
@@ -514,4 +540,49 @@ model ChatMessage {
   /// Дневной лимит обращений к модели: «сколько раз за сутки звали ИИ».
   @@index([answerSource, createdAt])
   @@map("chat_messages")
+}
+
+/// @owner: chat — обращения к модели из удалённых разговоров, по дням UTC.
+///
+/// Дневной лимит считается по сообщениям; удаление разговора стёрло бы его
+/// обращения из подсчёта. При удалении они переносятся сюда в той же
+/// транзакции, а подсчёт складывает обе величины (миграция 0007).
+model ChatDeletedModelCalls {
+  day   DateTime @id @db.Date
+  calls Int      @default(0)
+
+  @@map("chat_deleted_model_calls")
+}
+
+// ---------------------------------------------------------------------------
+// audit
+// ---------------------------------------------------------------------------
+
+/// @owner: audit — журнал действий администратора. Строка переживает удаление объекта.
+///
+/// target_id без внешнего ключа намеренно: ради этого журнал и заводится.
+/// Связи с User нет: пользователи принадлежат модулю auth, FK actor_id
+/// задаётся миграцией 0007. Контактов клиента здесь нет и не будет.
+model AdminAction {
+  id            String            @id @default(uuid()) @db.Uuid
+  actorId       String?           @map("actor_id") @db.Uuid
+  /// Роль на момент действия, а не текущая роль учётной записи.
+  actorRole     UserRole          @map("actor_role")
+  action        AdminActionType
+  targetType    AdminActionTarget @map("target_type")
+  targetId      String            @map("target_id") @db.Uuid
+  /// Номер заявки; у разговоров чата номера нет.
+  targetNumber  Int?              @map("target_number")
+  /// Одна массовая операция: все её строки с одним идентификатором.
+  operationId   String            @map("operation_id") @db.Uuid
+  /// Сколько записей было в выборе операции.
+  operationSize Int               @map("operation_size")
+  details       Json?
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@index([targetType, targetId])
+  @@index([actorId, createdAt])
+  @@index([operationId])
+  @@map("admin_actions")
 }

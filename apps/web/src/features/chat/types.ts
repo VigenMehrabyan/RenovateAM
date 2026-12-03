@@ -115,6 +115,25 @@ export interface AdminChatSessionView extends AdminChatSessionRow {
   messages: AdminChatMessage[];
 }
 
+/* ----------------------- массовое удаление лидов (§3.3) ---------------------- */
+
+export interface ChatLeadsFilter {
+  /** Не задан: все лиды списка. */
+  handled?: boolean;
+}
+
+export type ChatBulkBody = { ids: string[] } | { filter: ChatLeadsFilter; expectedTotal: number };
+
+export type ChatPreviewBody = { ids: string[] } | { filter: ChatLeadsFilter };
+
+export interface ChatLeadsPreview {
+  total: number;
+  /** Не обработано. */
+  unhandled: number;
+  /** Просили позвать человека и не обработаны. */
+  handoffUnhandled: number;
+}
+
 /* ------------------------- вид ленты (не контракт) ------------------------- */
 
 /**

@@ -10,6 +10,7 @@ import {
   DataRow,
   Field,
   Money,
+  NotFoundState,
   Page,
   Section,
   Select,
@@ -24,6 +25,7 @@ import { openSignedUrl } from '@/lib/download';
 import { REJECTION_REASONS } from '@/lib/api-types';
 import type { RequestResponse } from '@/lib/api-types';
 import { formatDateTime } from '@/lib/format';
+import { ApiError } from '@/lib/http';
 import { useErrorMessage } from '@/lib/use-error-message';
 import { decisionSchema } from '@/lib/validation';
 import type { DecisionValues } from '@/lib/validation';
@@ -50,6 +52,19 @@ export function CabinetRequestPage(): JSX.Element {
 
   if (!signedIn || isLoading) return <Spinner label={t('common.loading')} />;
 
+  // Заявку удалили, пока карточка была открыта или ссылка старая (К-П2.20):
+  // понятный экран с дорогой назад, а не красная плашка.
+  if ((error instanceof ApiError && error.status === 404) || (!error && !data)) {
+    return (
+      <NotFoundState
+        title={t('admin.request.notFoundTitle')}
+        body={t('admin.request.notFoundBody')}
+        backTo="/cabinet"
+        backLabel={t('cabinet.backToList')}
+      />
+    );
+  }
+
   if (error) {
     return (
       <Page dense>
@@ -61,16 +76,7 @@ export function CabinetRequestPage(): JSX.Element {
     );
   }
 
-  if (!data) {
-    return (
-      <Page dense>
-        <BackLink />
-        <Alert tone="danger" className="mt-4">
-          {t('errors.NOT_FOUND')}
-        </Alert>
-      </Page>
-    );
-  }
+  if (!data) return <Spinner label={t('common.loading')} />;
 
   /**
    * Раскладка карточки: обсуждение слева, параметры и смета справа.
