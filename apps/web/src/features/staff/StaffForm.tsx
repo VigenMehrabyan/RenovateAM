@@ -151,6 +151,16 @@ export function StaffForm(props: StaffFormProps): JSX.Element {
         marks.staffPhone = 'errors.PHONE_ALREADY_USED';
       }
     }
+    // Поле роли видно только при нескольких вариантах. Иначе ошибка роли
+    // (живой сервер: `422 VALIDATION_FAILED`, `field: 'role'`) идёт в плашку,
+    // а не на поле, которого нет на экране.
+    if (marks.staffRole && !(props.mode === 'create' && roles.length > 1)) {
+      delete marks.staffRole;
+      if (FIELD_ORDER.every((field) => !marks[field])) {
+        setFormError(toMessage(caught));
+        return;
+      }
+    }
     const marked = FIELD_ORDER.filter((field) => marks[field]);
     if (marked.length === 0) {
       setFormError(toMessage(caught));

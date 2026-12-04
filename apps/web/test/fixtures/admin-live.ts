@@ -1,17 +1,24 @@
 /**
  * Ответы живого API, снятые 3 декабря 2026 с локального запуска (коммит
- * f26e55c, тестовые данные backend). Не правьте руками: это эталон формы,
- * с которым сверяется мок `admin-mock.ts` (план §4.3, «мок не становится
- * вторым контрактом»). Сервер поменял форму: снимите заново.
+ * f26e55c, тестовые данные backend); `me` (владелец, `SUPER_ADMIN`) и `card`
+ * сняты заново 4 декабря (коммит f39a5eb): у профиля появились
+ * `mustChangePassword` и `tempPasswordExpiresAt`, у журнала статусов
+ * `actorDeleted`, у клиента в карточке `deleted`. Не правьте руками: это
+ * эталон формы, с которым сверяется мок `admin-mock.ts` (план §4.3, «мок не
+ * становится вторым контрактом»). Сервер поменял форму: снимите заново.
  */
 export const LIVE = {
   me: {
-    id: 'e6d444e5-0ac2-4ca9-95e1-572ff76e912f',
-    fullName: 'RenovateAM Admin',
-    email: 'admin@renovateam.am',
-    role: 'ADMIN',
+    id: '87eb8b07-a63e-4b35-92d3-49076a67bc93',
+    fullName: 'Владелец Локальный',
+    email: 'owner@renovateam.local',
+    phone: '+37410000101',
+    address: 'Yerevan',
+    role: 'SUPER_ADMIN',
     locale: 'RU',
     emailVerified: true,
+    mustChangePassword: false,
+    tempPasswordExpiresAt: null,
     permissions: [
       'admin.access',
       'requests.read_all',
@@ -31,6 +38,12 @@ export const LIVE = {
       'pricing.rates.write',
       'users.read',
       'files.download_any',
+      'staff.read',
+      'staff.create',
+      'staff.update',
+      'staff.password.reset',
+      'staff.role.change',
+      'staff.delete',
     ],
   },
   queueArchive: {
@@ -92,12 +105,12 @@ export const LIVE = {
     id: '3872f882-c4df-434b-b3eb-b302c6ed4ff7',
     number: 4,
     userId: '02f1ef7d-7e88-481b-8dc3-4a3ad1361b87',
-    status: 'ACCEPTED',
+    status: 'QUOTE_READY',
     address: 'Ереван, Комитаса 10',
     needsManual: true,
-    comment: 'Клиент подтвердил по телефону',
+    comment: 'Клиент передумал, ждём решения заново',
     createdAt: '2026-12-03T12:43:59.655Z',
-    updatedAt: '2026-12-03T12:43:59.885Z',
+    updatedAt: '2026-12-03T12:51:26.517Z',
     estimate: null,
     files: [],
     quote: {
@@ -113,6 +126,7 @@ export const LIVE = {
         toStatus: 'NEW',
         actorId: '02f1ef7d-7e88-481b-8dc3-4a3ad1361b87',
         actorName: 'Клиент 2',
+        actorDeleted: false,
         manual: false,
         comment: null,
         createdAt: '2026-12-03T12:43:59.657Z',
@@ -123,9 +137,21 @@ export const LIVE = {
         toStatus: 'ACCEPTED',
         actorId: 'e6d444e5-0ac2-4ca9-95e1-572ff76e912f',
         actorName: 'RenovateAM Admin',
+        actorDeleted: false,
         manual: true,
         comment: 'Клиент подтвердил по телефону',
         createdAt: '2026-12-03T12:43:59.887Z',
+      },
+      {
+        id: '97f2f75c-49f4-43c5-b053-ba67c715bb35',
+        fromStatus: 'ACCEPTED',
+        toStatus: 'QUOTE_READY',
+        actorId: 'e6d444e5-0ac2-4ca9-95e1-572ff76e912f',
+        actorName: 'RenovateAM Admin',
+        actorDeleted: false,
+        manual: true,
+        comment: 'Клиент передумал, ждём решения заново',
+        createdAt: '2026-12-03T12:51:26.520Z',
       },
     ],
     comments: [],
@@ -139,6 +165,7 @@ export const LIVE = {
       role: 'CLIENT',
       locale: 'RU',
       emailVerified: true,
+      deleted: false,
     },
     archivedBy: null,
   },

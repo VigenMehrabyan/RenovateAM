@@ -70,6 +70,7 @@ describe('мок админки той же формы, что живой сер
     const card = await mockJson(`/admin/requests/${mock.requests[0]?.id}`);
     for (const key of keys(card)) expect(keys(LIVE.card)).toContain(key);
     expect(keys(LIVE.card.statusLog[0])).toEqual([
+      'actorDeleted',
       'actorId',
       'actorName',
       'comment',
@@ -124,7 +125,8 @@ function serveLive(routes: Record<string, unknown>): void {
 }
 
 describe('экраны по живым ответам', () => {
-  const ADMIN = makeUser({ role: 'ADMIN', permissions: LIVE.me.permissions });
+  // Живой профиль владельца: права ровно те, что отдал сервер.
+  const ADMIN = makeUser({ role: 'SUPER_ADMIN', permissions: LIVE.me.permissions });
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -147,8 +149,10 @@ describe('экраны по живым ответам', () => {
     renderWithProviders(<App />, { route: `/admin/requests/${LIVE.card.id}`, user: ADMIN });
     const log = (await screen.findByText('Журнал статусов')).parentElement as HTMLElement;
     const manual = LIVE.card.statusLog.find((entry) => entry.manual);
-    expect(within(log).getByText('вручную')).toBeInTheDocument();
+    expect(within(log).getAllByText('вручную').length).toBeGreaterThan(0);
     expect(log).toHaveTextContent(manual?.actorName ?? '');
+    // Живой автор не удалён: пометки «(удалён)» нет.
+    expect(log).not.toHaveTextContent('(удалён)');
   });
 
   it('диалог удаления по живому предпросмотру', async () => {

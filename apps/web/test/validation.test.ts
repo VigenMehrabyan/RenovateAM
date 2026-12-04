@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { calculatorSchema, decisionSchema, loginSchema, registerSchema } from '@/lib/validation';
+import {
+  STAFF_NAME_PATTERN,
+  calculatorSchema,
+  decisionSchema,
+  loginSchema,
+  registerSchema,
+} from '@/lib/validation';
 
 const validRegistration = {
   fullName: 'Աram Petrosyan',
@@ -63,6 +69,29 @@ describe('форма регистрации', () => {
   it('проверяет e-mail', () => {
     const result = registerSchema.safeParse({ ...validRegistration, email: 'not-an-email' });
     expect(firstMessage(result)).toBe('auth.validation.emailInvalid');
+  });
+});
+
+/**
+ * Имя сотрудника: то же правило, что на сервере. Таблица проверена на живом
+ * сервере 4 декабря 2026 (409 значит «имя принято», 422 «отвергнуто»).
+ */
+describe('имя сотрудника как на сервере', () => {
+  it.each([
+    ['Ёлкин Пётр', true],
+    ["O'Brien", true],
+    ['Анна-Мария', true],
+    ['Եվա Սարգսյան', true],
+    ['և Ա', true],
+    ['José García', true],
+    ['Ārons', true],
+    ['Мария–Анна', false],
+    ['Нарек1', false],
+    ['123 Нарек', false],
+    ['Ελένη', false],
+    ['-Анна', false],
+  ])('%s: %s', (name, accepted) => {
+    expect(STAFF_NAME_PATTERN.test(name)).toBe(accepted);
   });
 });
 

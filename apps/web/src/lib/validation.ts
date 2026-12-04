@@ -208,8 +208,15 @@ export type ChangePasswordValues = z.infer<typeof changePasswordSchema>;
 /**
  * Имя сотрудника (контракт §3.3): буквы латиницы, кириллицы, армянского,
  * пробел, дефис, апостроф и точка; первая буква обязательна.
+ *
+ * Выражение то же, что у сервера (`STAFF_NAME` в
+ * `apps/api/src/modules/auth/staff/staff-fields.ts`): буква любого из трёх
+ * письмен, в том числе с диакритикой («José García»). Сверка с живым
+ * сервером 4 декабря показала, что прежнее `[A-Za-z...]` такие имена
+ * отвергало, а сервер принимал.
  */
-const STAFF_NAME_PATTERN = /^[A-Za-zА-Яа-яЁёԱ-Ֆա-ֆև][A-Za-zА-Яа-яЁёԱ-Ֆա-ֆև '.-]*$/;
+export const STAFF_NAME_PATTERN =
+  /^(?:(?=\p{L})[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Armenian}])(?:(?=\p{L})[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Armenian}]|[ .'-])*$/u;
 
 /**
  * Форма сотрудника: создание и правка (К-А.6-К-А.9). Все поля проверяются
