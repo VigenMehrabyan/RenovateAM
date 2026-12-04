@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as bcrypt from 'bcryptjs';
 import {
   ADDRESS,
@@ -21,6 +21,10 @@ import {
 } from './harness';
 import { UserRole } from '../src/generated/prisma/enums';
 import { ASSIGNABLE_ROLES } from '../src/modules/auth/staff/staff-roles';
+import {
+  STAFF_PHONE_UNIQUE_INDEX,
+  StaffRepository,
+} from '../src/modules/auth/staff/staff.repository';
 
 /**
  * Раздел «Сотрудники» (docs/requirements/2026-12-admin-users-plan.md, §3.3):
@@ -420,7 +424,10 @@ describe.skipIf(!DATABASE_AVAILABLE)('раздел «Сотрудники» (и�
       ]);
     });
 
-    it('два параллельных создания с одним телефоном: один 201, один 409, держит индекс БД (К-А.8)', async () => {
+    // Гонку здесь ловит проверка в коде: bcryptjs держит цикл событий, и
+    // запросы фактически идут по очереди. Что уникальность держит индекс,
+    // доказывают тесты блока «индекс телефона сотрудника» ниже.
+    it('два параллельных создания с одним телефоном: один 201, один 409 (К-А.8)', async () => {
       const phone = uniqueStaffPhone();
       const responses = await Promise.all(
         ['race1@example.com', 'race2@example.com'].map((email) =>
@@ -466,6 +473,114 @@ describe.skipIf(!DATABASE_AVAILABLE)('раздел «Сотрудники» (и�
         operation_size: 1,
         details: { role: 'ADMIN', passwordEmailSent: true },
       });
+    });
+  });
+
+  // --- индекс телефона сотрудника --------------------------------------------
+
+  /**
+   * Уникальность телефона держит частичный индекс users_staff_phone_key, а
+   * не проверка в коде (К-А.8): проверка и запись разнесены во времени, и
+   * гонка двух запросов проходит между ними. Здесь проверка в коде
+   * подменена на «свободно», как будто второй запрос прочитал базу раньше
+   * записи первого; ответ 409 возможен только от индекса.
+   */
+  describe('индекс телефона сотрудника (К-А.8)', () => {
+    it('создание с занятым телефоном мимо проверки в коде: 409 PHONE_ALREADY_USED от индекса', async () => {
+      const first = await createStaffViaApi(context, owner);
+      const repository = context.app.get(StaffRepository);
+      const check = vi.spyOn(repository, 'isPhoneTakenByStaff').mockResolvedValue(false);
+      try {
+        const response = await post('/admin/staff', owner, {
+          fullName: 'Анна',
+          email: 'bypass@example.com',
+          phone: first.phone,
+          role: 'ADMIN',
+        });
+        expect(check).toHaveBeenCalledWith(first.phone);
+        expect(response.status).toBe(409);
+        expect(response.body.error.code).toBe('PHONE_ALREADY_USED');
+        expect(response.body.error.details).toEqual([{ field: 'phone', code: 'TAKEN' }]);
+      } finally {
+        check.mockRestore();
+      }
+      const { rows } = await context.db.query(`SELECT 1 FROM "users" WHERE "phone" = $1`, [
+        first.phone,
+      ]);
+      expect(rows).toHaveLength(1);
+      expect(context.mail.lastTo('bypass@example.com')).toBeUndefined();
+      expect(await staffActions('STAFF_CREATE')).toHaveLength(1);
+    });
+
+    it('правка на занятый телефон мимо проверки в коде: 409 PHONE_ALREADY_USED, строка прежняя', async () => {
+      const first = await createStaffViaApi(context, owner);
+      const second = await createStaffViaApi(context, owner);
+      const repository = context.app.get(StaffRepository);
+      const mutate = repository.mutate.bind(repository);
+      let bypassed = 0;
+      const spy = vi.spyOn(repository, 'mutate').mockImplementation(((id, fn) =>
+        mutate(id, (current, tx) =>
+          fn(current, {
+            ...tx,
+            phoneTakenByOtherStaff: async () => {
+              bypassed += 1;
+              return false;
+            },
+          }),
+        )) as StaffRepository['mutate']);
+      try {
+        const response = await patch(`/admin/staff/${second.id}`, owner, {
+          fullName: 'Новое Имя',
+          phone: first.phone,
+        });
+        expect(bypassed).toBe(1);
+        expect(response.status).toBe(409);
+        expect(response.body.error.code).toBe('PHONE_ALREADY_USED');
+        expect(response.body.error.details).toEqual([{ field: 'phone', code: 'TAKEN' }]);
+      } finally {
+        spy.mockRestore();
+      }
+      // Транзакция откатилась целиком: и телефон, и имя прежние.
+      const row = await userRow(second.id);
+      expect(row.phone).toBe(second.phone);
+      expect(row.full_name).toBe(second.fullName);
+      expect(await staffActions('STAFF_UPDATE')).toEqual([]);
+    });
+
+    it('в базе: два действующих сотрудника с одним телефоном не вставляются; клиенты и удалённые могут', async () => {
+      const phone = uniqueStaffPhone();
+      const insert = (role: string, email: string, deleted = false) =>
+        context.db.query(
+          `INSERT INTO "users"
+             ("id","full_name","email","phone","address","password_hash","role","locale",
+              "deleted_at","created_at","updated_at")
+           VALUES (gen_random_uuid(), 'Тест', $1, $2, 'Yerevan', 'x', $3, 'RU',
+                   ${deleted ? 'now()' : 'NULL'}, now(), now())`,
+          [email, phone, role],
+        );
+
+      await insert('ESTIMATOR', 'idx-staff1@example.com');
+      const duplicate = await insert('ADMIN', 'idx-staff2@example.com').then(
+        () => null,
+        (error: { code?: string; constraint?: string }) => error,
+      );
+      expect(duplicate).toMatchObject({ code: '23505', constraint: STAFF_PHONE_UNIQUE_INDEX });
+
+      // Вне индекса: клиенты с тем же номером и удалённый сотрудник.
+      await insert('CLIENT', 'idx-client1@example.com');
+      await insert('CLIENT', 'idx-client2@example.com');
+      await insert('ADMIN', 'idx-gone@example.com', true);
+      const { rows } = await context.db.query<{ role: string; deleted: boolean }>(
+        `SELECT "role", "deleted_at" IS NOT NULL AS "deleted" FROM "users"
+          WHERE "phone" = $1 ORDER BY "email"`,
+        [phone],
+      );
+      expect(rows).toEqual([
+        { role: 'CLIENT', deleted: false },
+        { role: 'CLIENT', deleted: false },
+        { role: 'ADMIN', deleted: true },
+        { role: 'ESTIMATOR', deleted: false },
+      ]);
     });
   });
 

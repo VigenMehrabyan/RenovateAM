@@ -301,12 +301,25 @@ export async function uploadFile(
  * Так тест воспроизводит гонку детерминированно: держит строку `FOR UPDATE`
  * в своей транзакции, запускает запрос, дожидается, что тот упёрся в
  * блокировку, меняет строку и только потом отпускает.
+ *
+ * `queryLike` (шаблон LIKE) уточняет, какой именно запрос должен ждать: когда
+ * до нужной блокировки запрос может упереться в другую, тест иначе поменял
+ * бы строку слишком рано и проверял бы не ту защиту.
  */
-export async function waitForLockWaiter(db: Client): Promise<void> {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
+export async function waitForLockWaiter(db: Client, queryLike = '%'): Promise<void> {
+  // До блокировки запрос может считать bcrypt (cost 12, по 1-2 секунды на
+  // медленной машине), отсюда запас в 15 секунд.
+  //
+  // Опрос идёт внутри транзакции теста, а pg_stat_activity читается один раз
+  // на транзакцию и дальше отдаётся из кэша: без сброса снимка цикл видел бы
+  // первый снимок до конца и не дождался бы запроса, который дошёл до
+  // блокировки позже первого опроса.
+  for (let attempt = 0; attempt < 1500; attempt += 1) {
+    await db.query('SELECT pg_stat_clear_snapshot()');
     const { rows } = await db.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM pg_stat_activity
-        WHERE wait_event_type = 'Lock' AND datname = current_database()`,
+        WHERE wait_event_type = 'Lock' AND datname = current_database() AND query LIKE $1`,
+      [queryLike],
     );
     if ((rows[0]?.n ?? 0) > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 10));

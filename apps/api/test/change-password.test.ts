@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Logger, type LoggerService } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
 import {
   DATABASE_AVAILABLE,
   OWN_STAFF_PASSWORD,
@@ -10,6 +11,7 @@ import {
   extractResetToken,
   refreshCookie,
   url,
+  waitForLockWaiter,
   type CreatedStaff,
   type TestContext,
   type TestUser,
@@ -218,6 +220,52 @@ describe.skipIf(!DATABASE_AVAILABLE)('временный пароль и сме�
     await login(created.email, created.temporaryPassword).expect(401);
     await login(created.email, OWN_STAFF_PASSWORD).expect(200);
     expect(logger.lines).toContain(`event=staff_password_changed user=${created.id}`);
+  });
+
+  it('гонка с перегенерацией: хеш сменился после проверки текущего пароля, смена 422, новый пароль на месте (К-В.4)', async () => {
+    const session = await login(created.email, created.temporaryPassword).expect(200);
+    const regenerated = await bcrypt.hash('Regenerated1', 4);
+
+    // Держим строку сотрудника, пока смена пароля не сверила текущий пароль
+    // со старым хешем и не встала на запись под FOR UPDATE; тогда «владелец»
+    // выпускает новый временный пароль, и строка отпускается.
+    await context.db.query('BEGIN');
+    await context.db.query('SELECT 1 FROM "users" WHERE "id" = $1 FOR UPDATE', [created.id]);
+    const pending = change(session.body.accessToken as string, {
+      currentPassword: created.temporaryPassword,
+      newPassword: OWN_STAFF_PASSWORD,
+    }).then((response) => response);
+    try {
+      await waitForLockWaiter(context.db, '%password_hash%FOR UPDATE%');
+      await context.db.query(`UPDATE "users" SET "password_hash" = $2 WHERE "id" = $1`, [
+        created.id,
+        regenerated,
+      ]);
+    } finally {
+      await context.db.query('COMMIT');
+    }
+    const response = await pending;
+
+    expect(response.status).toBe(422);
+    expect(response.body.error).toMatchObject({
+      code: 'CURRENT_PASSWORD_WRONG',
+      details: [{ field: 'currentPassword', code: 'WRONG' }],
+    });
+    expect(response.headers['set-cookie']).toBeUndefined();
+    const { rows } = await context.db.query<{
+      password_hash: string;
+      must_change_password: boolean;
+    }>('SELECT "password_hash","must_change_password" FROM "users" WHERE "id" = $1', [created.id]);
+    expect(rows[0]).toEqual({ password_hash: regenerated, must_change_password: true });
+    // Сессии транзакция смены не отозвала: она откатилась до записи.
+    const { rows: revoked } = await context.db.query(
+      `SELECT 1 FROM "refresh_tokens" WHERE "user_id" = $1 AND "revoked_at" IS NOT NULL`,
+      [created.id],
+    );
+    expect(revoked).toHaveLength(0);
+    await login(created.email, OWN_STAFF_PASSWORD).expect(401);
+    await login(created.email, 'Regenerated1').expect(200);
+    expect(logger.lines).not.toContain(`event=staff_password_changed user=${created.id}`);
   });
 
   it('клиент тоже меняет пароль; в логе password_changed', async () => {
